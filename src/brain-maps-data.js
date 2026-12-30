@@ -1,7 +1,6 @@
 import { gunzipSync } from 'fflate';
 import { Box3 } from 'three';
-import { extractRegionMesh, weldPositions } from './geometry.js';
-import { parseNifti } from './volume.js';
+import { buildSmoothSubcortex43 } from './subcortex-meshes.js';
 import {
   decodeGeneMatrix, geneExpression, loadGeneIndex, loadGeneMatrix,
 } from './multimodal-data.js';
@@ -390,23 +389,46 @@ function cached(cache, key, load, limit = Infinity) {
 
 const meshCaches = new WeakMap();
 
+async function runStructureWorker(workerSource, layers) {
+  const url = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
+  let worker;
+  try {
+    worker = new Worker(url);
+    return await new Promise((resolve, reject) => {
+      worker.onmessage = ({ data }) => {
+        if (data?.type === 'subcortex43' && data.meshes instanceof Map) {
+          resolve(data.meshes);
+          return;
+        }
+        reject(new Error(data?.message || 'Unexpected anatomical mesh response'));
+      };
+      worker.onerror = event => reject(new Error(event.message || 'Anatomical mesh worker failed'));
+      worker.onmessageerror = () => reject(new Error('Invalid anatomical mesh response'));
+      worker.postMessage(
+        { type: 'buildSubcortex43', layers },
+        layers.map(layer => layer.bytes),
+      );
+    });
+  } finally {
+    worker?.terminate();
+    URL.revokeObjectURL(url);
+  }
+}
+
 export function loadSubcortex43Meshes({
-  atlasBaseUrl = './atlases/anatomical-mni152/', fetcher = globalThis.fetch,
+  atlasBaseUrl = './atlases/anatomical-mni152/',
+  fetcher = globalThis.fetch,
+  workerSource,
 } = {}) {
   if (!meshCaches.has(fetcher)) meshCaches.set(fetcher, new Map());
   return cached(meshCaches.get(fetcher), atlasBaseUrl, async () => {
-    const volumes = await Promise.all(['subcortex', 'cerebellum'].map(async name => {
+    const layers = await Promise.all(['subcortex', 'cerebellum'].map(async name => {
       const file = name + '.nii.gz';
-      return parseNifti(await request(fetcher, atlasBaseUrl + file), file);
+      return { file, bytes: await request(fetcher, atlasBaseUrl + file) };
     }));
-    const meshes = new Map();
-    for (const volume of volumes) {
-      for (const region of volume.regions) {
-        const raw = extractRegionMesh(volume, region, { smoothVox: 3 });
-        check(raw.positions.length > 0, 'Empty structure ' + region.id);
-        meshes.set(region.id, weldPositions(raw.positions));
-      }
-    }
+    const meshes = typeof Worker !== 'undefined' && workerSource
+      ? await runStructureWorker(workerSource, layers)
+      : await buildSmoothSubcortex43(layers);
     check(meshes.size === STRUCTURES, 'Incomplete anatomical atlas');
     return meshes;
   });
@@ -432,6 +454,7 @@ function geneValues(index, cortex, anatomy, symbols, structures) {
 }
 
 export function createBrainMapsStore({
+  workerSource,
   baseUrl = './brain-maps/',
   multimodalBaseUrl = './multimodal/',
   atlasRootUrl = './atlases/',
@@ -540,6 +563,8 @@ export function createBrainMapsStore({
     loadMap,
     loadGeneIndex: geneIndex,
     loadParcelLabels,
-    loadSubcortex43Meshes: () => loadSubcortex43Meshes({ atlasBaseUrl, fetcher }),
+    loadSubcortex43Meshes: () => loadSubcortex43Meshes({
+      atlasBaseUrl, fetcher, workerSource,
+    }),
   };
 }

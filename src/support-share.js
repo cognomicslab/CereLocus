@@ -2,7 +2,7 @@ import { encodeQrV3M } from './qr-v3.js';
 import { UI_STRINGS } from './i18n.js';
 
 export const CANONICAL_SITE_URL = 'https://cerelocus.pages.dev/';
-export const CANONICAL_GITHUB_URL = 'https://github.com/sonia1maslova/3D-brain';
+export const CANONICAL_GITHUB_URL = 'https://github.com/cognomicslab/CereLocus';
 export const ZOTERO_PLUGIN_URLS = Object.freeze({
   zh: 'https://zotero-chinese.github.io/plugins/sonia1maslova/3D-brain',
   en: 'https://zoteroplugins.org/p/3d-brain',

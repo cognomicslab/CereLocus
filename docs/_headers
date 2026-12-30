@@ -55,6 +55,9 @@
 /multimodal/*.json
   Cache-Control: public, max-age=300
 
+/multimodal/*/*.json
+  Cache-Control: public, max-age=300
+
 /brain-maps/*.bin.gz
   Cache-Control: public, max-age=0, must-revalidate
 

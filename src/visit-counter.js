@@ -3,7 +3,10 @@ import { isStandaloneMode } from './pwa.js';
 
 export const VISITS_API_ENDPOINT = '/api/visits';
 export const REMOTE_VISITS_API_ENDPOINT = 'https://cerelocus.pages.dev/api/visits';
-const OFFICIAL_GH_PAGES_HOST = 'sonia1maslova.github.io';
+const OFFICIAL_GH_PAGES_HOSTS = new Set([
+  'cognomicslab.github.io',
+  'sonia1maslova.github.io',
+]);
 const SEEN_DAY_KEY = '3d-brain-seen-day-v1';
 const SESSION_KEY = '3d-brain-visit-day-v1';
 const LOOKUP_DAY_KEY = '3d-brain-zotero-lookup-day-v1';
@@ -11,7 +14,8 @@ export const VISIT_EXCLUDE_KEY = '3d-brain-exclude-visits-v1';
 const LOOKUP_PARAM_KEYS = ['region', 'mni', 'coord', 'q', 'search', 'query', 'term', 'function'];
 
 export function isOfficialGitHubPages(location) {
-  return String(location?.hostname || '').trim().toLowerCase() === OFFICIAL_GH_PAGES_HOST;
+  const hostname = String(location?.hostname || '').trim().toLowerCase();
+  return OFFICIAL_GH_PAGES_HOSTS.has(hostname);
 }
 
 export function hasZoteroLookupParams(location) {

@@ -169,6 +169,11 @@ test('encodeQrV3M produces valid ISO/IEC 18004 V3-M QR codes with zero RS syndro
 
 test('buildShareText includes official slogan, main site, Zotero store, and GitHub links in ZH & EN', () => {
   assert.equal(SHARE_CARD_FILENAME, 'CereLocus-share.png');
+  assert.equal(CANONICAL_GITHUB_URL, 'https://github.com/cognomicslab/CereLocus');
+  assert.equal(
+    ZOTERO_PLUGIN_URLS.zh,
+    'https://zotero-chinese.github.io/plugins/sonia1maslova/3D-brain',
+  );
   const zh = buildShareText('zh');
   assert.match(zh, /CereLocus/);
   assert.match(zh, /一个从脑图谱出发，带你认识大脑的工具/);

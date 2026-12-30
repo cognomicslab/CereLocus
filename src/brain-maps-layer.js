@@ -85,6 +85,7 @@ function pickResult(part, mni, vertexIndex, structure, value, label, extra = nul
     kind: 'brain-map',
     part,
     structureId: structure?.id ?? null,
+    structureGroup: structure?.group ?? null,
     structureNameZh: structure?.nameZh ?? null,
     structureNameEn: structure?.nameEn ?? null,
     vertexIndex,
@@ -126,7 +127,11 @@ export class BrainMapsLayer {
       const source = subcortexMeshes.get(structure.id);
       if (!source) throw new Error('Missing anatomical mesh ' + structure.id);
       const surface = indexedGeometry(source.positions, source.indices);
-      const mesh = new THREE.Mesh(surface, new THREE.MeshLambertMaterial());
+      const mesh = new THREE.Mesh(surface, new THREE.MeshStandardMaterial({
+        roughness: 0.75,
+        metalness: 0.02,
+        side: THREE.FrontSide,
+      }));
       mesh.renderOrder = 1;
       mesh.userData = { structure, index };
       this.subcortexBounds.union(surface.boundingBox);

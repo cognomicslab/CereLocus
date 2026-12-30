@@ -2,10 +2,22 @@ import { extractRegionMesh, normalizeSmoothVox, weldPositions } from './geometry
 import { createSmoothingData, normalizeSmoothingLevel, smoothPositions } from './smoothing.js';
 import { meshConcavity } from './mesh-concavity.js';
 import { regionLabelData } from './volume.js';
+import { buildSmoothSubcortex43 } from './subcortex-meshes.js';
 
-self.onmessage = ({ data: message }) => {
-  if (message.type !== 'build') return;
+self.onmessage = async ({ data: message }) => {
   try {
+    if (message.type === 'buildSubcortex43') {
+      const meshes = await buildSmoothSubcortex43(message.layers);
+      const buffers = new Set();
+      for (const { positions, indices } of meshes.values()) {
+        buffers.add(positions.buffer);
+        buffers.add(indices.buffer);
+      }
+      self.postMessage({ type: 'subcortex43', meshes }, [...buffers]);
+      return;
+    }
+    if (message.type !== 'build') return;
+
     const { volume } = message;
     const smoothVox = normalizeSmoothVox(message.smoothVox);
     const preSmooth = Boolean(message.preSmooth) && smoothVox > 0;

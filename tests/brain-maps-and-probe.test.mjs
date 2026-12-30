@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { Worker as NodeWorker } from 'node:worker_threads';
+import { build } from 'esbuild';
 import { gunzipSync } from 'fflate';
 import * as THREE from 'three';
 import {
@@ -8,8 +11,11 @@ import {
   decodeNetworkMap, decodeParcelBundle, decodeScalarMap, loadSubcortex43Meshes,
 } from '../src/brain-maps-data.js';
 import { BrainMapsLayer } from '../src/brain-maps-layer.js';
+import { extractRegionMesh, weldPositions } from '../src/geometry.js';
 import { geneExpression, loadGeneIndex, loadGeneMatrix } from '../src/multimodal-data.js';
 import { BrainScene, probeAxisViewDirection } from '../src/scene.js';
+import { createSmoothingData, SMOOTHING_LEVELS, smoothPositions } from '../src/smoothing.js';
+import { parseNifti } from '../src/volume.js';
 
 function asset(path) {
   return readFileSync(new URL('../public/' + path, import.meta.url));
@@ -250,11 +256,133 @@ test('store retries failed requests, deduplicates concurrent loads and evicts le
 test('lazy NIfTI extraction welds all 43 anatomical meshes and caches by source', async () => {
   const meshes = await loadSubcortex43Meshes({ fetcher });
   assert.equal(meshes, await store.loadSubcortex43Meshes());
+  assert.equal(meshes.size, 43);
   assert.deepEqual([...meshes.keys()], [...lookup.structureIds]);
   for (const { positions, indices } of meshes.values()) {
     assert.ok(positions.every(Number.isFinite));
     assert.ok(positions.length && positions.length / 3 < indices.length);
-    assert.ok(indices.every(index => index < positions.length / 3));
+    assert.equal(positions.length % 3, 0);
+    assert.equal(indices.length % 3, 0);
+    assert.ok(indices.every(index => (
+      Number.isInteger(index) && index >= 0 && index < positions.length / 3
+    )));
+  }
+});
+
+function anatomicalLayers() {
+  return ['subcortex.nii.gz', 'cerebellum.nii.gz'].map(file => ({
+    file,
+    bytes: Uint8Array.from(asset('atlases/anatomical-mni152/' + file)).buffer,
+  }));
+}
+
+test('all anatomical meshes match 3-voxel extraction and 90 Taubin cycles exactly', async () => {
+  assert.equal(SMOOTHING_LEVELS[2].cycles, 90);
+  const meshes = await store.loadSubcortex43Meshes();
+  for (const layer of anatomicalLayers()) {
+    const volume = await parseNifti(layer.bytes, layer.file);
+    const spacing = Math.min(...volume.spacing);
+    for (const region of volume.regions) {
+      const raw = extractRegionMesh(volume, region, { smoothVox: 3 });
+      const welded = weldPositions(raw.positions, 0.0001);
+      const smoothing = createSmoothingData(welded.positions, welded.indices, spacing);
+      const expected = smoothPositions(smoothing, 2);
+      const { positions, indices } = meshes.get(region.id);
+      assert.ok(positions.some((value, index) => Math.abs(value - welded.positions[index]) > 0.01));
+      assert.deepEqual(positions, expected);
+      assert.deepEqual(indices, welded.indices);
+    }
+  }
+});
+
+test('the worker transfers the exact fallback meshes without Three.js', async context => {
+  const bundle = await build({
+    entryPoints: ['../src/mesh-worker.js'],
+    absWorkingDir: import.meta.dirname,
+    bundle: true,
+    write: false,
+    format: 'iife',
+    target: 'es2020',
+    minify: true,
+    metafile: true,
+  });
+  assert.ok(!Object.keys(bundle.metafile.inputs).some(path => path.includes('/three/')));
+
+  // Adapt the browser worker's two message methods to a real Node worker thread.
+  const bridge = `
+    const { parentPort } = require('node:worker_threads');
+    const self = {
+      postMessage(message, transfer) {
+        parentPort.postMessage({ message, transferred: transfer?.length }, transfer);
+      },
+    };
+    parentPort.on('message', data => self.onmessage({ data }));
+  `;
+  const worker = new NodeWorker(bridge + bundle.outputFiles[0].text, { eval: true });
+  context.after(() => worker.terminate());
+  const layers = anatomicalLayers();
+  const response = once(worker, 'message');
+  worker.postMessage({ type: 'buildSubcortex43', layers }, layers.map(layer => layer.bytes));
+  const [{ message, transferred }] = await response;
+  assert.equal(message.type, 'subcortex43', message.message);
+  assert.equal(transferred, 2 * 43);
+  assert.deepEqual(message.meshes, await store.loadSubcortex43Meshes());
+});
+
+test('a failed structure worker releases its URL and allows a fresh attempt', async context => {
+  const originalWorker = globalThis.Worker;
+  const terminated = [];
+  const revoke = context.mock.method(URL, 'revokeObjectURL');
+  globalThis.Worker = class {
+    constructor(url) {
+      this.url = url;
+    }
+    postMessage({ type }) {
+      assert.equal(type, 'buildSubcortex43');
+      this.onmessage({ data: { type: 'error', message: 'Mesh build failed' } });
+    }
+    terminate() {
+      terminated.push(this.url);
+    }
+  };
+  context.after(() => {
+    if (originalWorker === undefined) delete globalThis.Worker;
+    else globalThis.Worker = originalWorker;
+  });
+  const local = createBrainMapsStore({ fetcher: url => fetcher(url), workerSource: 'worker' });
+  await assert.rejects(local.loadSubcortex43Meshes(), /Mesh build failed/);
+  await assert.rejects(local.loadSubcortex43Meshes(), /Mesh build failed/);
+  assert.equal(new Set(terminated).size, 2);
+  assert.deepEqual(revoke.mock.calls.map(call => call.arguments[0]), terminated);
+});
+
+test('all 43 matte structures retain normals and report their group on raycast', async context => {
+  const subcortexMeshes = await store.loadSubcortex43Meshes();
+  const layer = new BrainMapsLayer({ geometry, lookup, catalog, subcortexMeshes });
+  context.after(() => layer.dispose());
+  layer.applyMapData(await store.loadMap('enigma_scz', { mode: 'sv' }));
+  layer.setDisplayMode('subcortex-only');
+  assert.equal(layer.subcortexGroup.children.length, 43);
+  for (const structure of catalog.structures) {
+    const mesh = layer.structures.get(structure.id);
+    const { material } = mesh;
+    assert.ok(material instanceof THREE.MeshStandardMaterial);
+    assert.ok(material.roughness >= 0.72 && material.roughness <= 0.78);
+    assert.equal(material.metalness, 0.02);
+    assert.equal(material.opacity, 1);
+    const { normal, position } = mesh.geometry.attributes;
+    assert.equal(normal.count, position.count);
+    assert.ok(normal.array.every(Number.isFinite));
+    assert.ok(normal.array.some(value => Math.abs(value) > 0.5));
+
+    // Start just outside one face so neighbouring structures cannot hide the target.
+    const triangle = new THREE.Triangle();
+    triangle.setFromAttributeAndIndices(position, ...mesh.geometry.index.array.subarray(0, 3));
+    const direction = triangle.getNormal(new THREE.Vector3());
+    const origin = triangle.getMidpoint(new THREE.Vector3()).addScaledVector(direction, 0.001);
+    const hit = layer.pick(new THREE.Raycaster(origin, direction.negate()));
+    assert.equal(hit?.structureId, structure.id);
+    assert.equal(hit.structureGroup, structure.group);
   }
 });
 
@@ -285,6 +413,8 @@ test('real layers share buffers, preserve neutral masks, switch shape and order 
     assert.equal(layer.structures.get(108).material.color.getHexString(), 'dde2e7');
     assert.notEqual(layer.structures.get(104).material.color.getHexString(), 'dde2e7');
     layer.setTheme(true);
+    assert.equal(layer.structures.get(108).material.color.getHexString(), '3d4754');
+    assert.notEqual(layer.structures.get(104).material.color.getHexString(), '3d4754');
     assert.equal(vertexHex(layer, valid), '3d4754');
     assert.equal(vertexHex(layer, wall), '353e49');
     assert.equal(colors, layer.colors);

@@ -57,7 +57,7 @@ import {
   buildShareUrlWithMeta,
 } from './deep-link.js';
 import { createGmWmLinkageUI } from './gm-wm-linkage.js';
-import { createRegionCardModules } from './region-card-modules.js';
+import { createRegionCardModules, supportsRegionMaps } from './region-card-modules.js';
 import { createCoordTableUI } from './coord-table-ui.js';
 import { mountExportMenuExtras } from './export-menu-v2.js';
 import { mountBetaLabMenu } from './beta-lab-menu.js';
@@ -136,7 +136,7 @@ const atlasLibrary=activeAtlasCatalog.length&&location.protocol!=='file:'?create
 const nomenclatureStore=createNomenclatureStore({url:nomenclatureUrl});
 let namedReference=null;
 nomenclatureStore.load().then(data=>{if(data && $('search').value && $('sidebar').classList.contains('open'))renderList();});
-const state={generated:0,total:0,source:'demo'};
+const state = { generated: 0, total: 0, source: 'demo' };
 const activeRegions=()=>mode==='surface'?(nativeSession?.dataset.regions||[]):(volume?.regions||[]);
 const activeName=()=>mode==='surface'?nativeSession?.dataset.name:volume?.name;
 const canExport=id=>mode==='surface'?Boolean(scene?.nativeLayer?.regionMap.has(id)):isStreamlineVolume()?Boolean(scene?.tractLayer?.meshes.has(id)):Boolean(scene?.regions.has(id));
@@ -344,7 +344,8 @@ let betaLabMenu = null;
 let brainMapsUI = null;
 let coordProbeUI = null;
 const stageView = createStageViewBar({ document, onSelect: selectStageView });
-const brainMapsStore = createBrainMapsStore();
+const WORKER_SOURCE = __WORKER_SOURCE__;
+const brainMapsStore = createBrainMapsStore({ workerSource: WORKER_SOURCE });
 const enableBrainMaps = !isAnimalEdition && !isEmbedMode(location.search);
 const supportsBrainMaps = () => (
   enableBrainMaps &&
@@ -1136,6 +1137,14 @@ function regionContext(id,region=id===null?null:activeRegions().find(row=>row.id
     ...(mode==='volume'?customAnalysis?.context(volume):{})};
 }
 analysisUI=createRegionAnalysisUI({document,functionalData:functionalAssociations,networkData:networkOverlap,
+  getAtlasRegions: currentAtlasRegionsForMultimodal,
+  onOpenBrainMap: enableBrainMaps ? openBrainMapFromProfile : null,
+  supportsMultimodal: context => supportsRegionMaps({
+    atlasId: context?.atlasId,
+    source: context?.source,
+    anatomyOnly: context?.anatomyOnly,
+    protocol: location.protocol,
+  }),
   getLanguage: () => language,
   getSelected: () => selected,
   getRegions: activeRegions,
@@ -2597,7 +2606,7 @@ async function buildVolumeMeshes(v,{preserveState=false}={}){
   const hwCores=Number(navigator.hardwareConcurrency)||4;
   const poolSize=Math.min(4,Math.max(2,Math.floor(hwCores/2)),v.regions.length);
   const chunks=partitionRegionsForWorkers(v.regions,poolSize);
-  const blob=new Blob([__WORKER_SOURCE__],{type:'text/javascript'});
+  const blob = new Blob([WORKER_SOURCE], { type: 'text/javascript' });
   const url=URL.createObjectURL(blob);
   const pool=chunks.map(()=>new Worker(url));
   URL.revokeObjectURL(url);
@@ -3041,7 +3050,19 @@ function hidePopovers({keepAtlas=false,keepMore=false,keepNetworkScheme=false}={
     if (popover?.matches(':popover-open')) popover.hidePopover();
   }
 }
-function openDialog(id){clearHoverPreview();hidePopovers();setSidebar(false);if(id==='regionDialog'){ensureFunctionalResults();analysisUI.renderDetails();}for(const dialog of document.querySelectorAll('dialog[open]'))if(dialog.id!==id)dialog.close();$(id).showModal();}
+function openDialog(id) {
+  clearHoverPreview();
+  hidePopovers();
+  setSidebar(false);
+  for (const dialog of document.querySelectorAll('dialog[open]')) {
+    if (dialog.id !== id) dialog.close();
+  }
+  $(id).showModal();
+  if (id === 'regionDialog') {
+    ensureFunctionalResults();
+    analysisUI.renderDetails();
+  }
+}
 function setSidebar(open){
   if(open){clearHoverPreview();hidePopovers();}
   const wasOpen=$('sidebar').classList.contains('open');$('sidebar').classList.toggle('open',open);$('sidebarBackdrop').hidden=!open;$('mobileList')?.setAttribute('aria-expanded',String(open));document.body.style.overflow=open?'hidden':'';
@@ -3711,24 +3732,56 @@ $('profilePanel')?.addEventListener('toggle', event => {
   }
 }, true);
 
+function currentAtlasRegionsForMultimodal() {
+  return activeRegions().map(region => ({
+    id: region.id,
+    group: labels?.get?.(region.id)?.group ?? null,
+  }));
+}
+
+async function openBrainMapFromProfile(mapId) {
+  function unavailable() {
+    toast(uiLanguage === 'en' ? 'Brain map unavailable.' : '暂时无法打开该脑图。');
+    return false;
+  }
+  if (!supportsBrainMaps()) return unavailable();
+  try {
+    const mapSelection = await brainMapsUI.resolveLinkSelection({ mapId });
+    if (!mapSelection || !supportsBrainMaps()) return unavailable();
+    const dialog = $('regionDialog');
+    if (dialog?.open) dialog.close();
+    const activated = await setLens('maps', { mapSelection });
+    // The map controller already reports a handled loading failure to the user.
+    return activated !== false;
+  } catch {
+    return unavailable();
+  }
+}
+
+function openFullMultimodalProfile() {
+  openDialog('regionDialog');
+  requestAnimationFrame(() => {
+    const profile = $('mmProfile');
+    if (!profile || !$('regionDialog')?.open) return;
+    profile.querySelector('h3')?.focus({ preventScroll: true });
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    profile.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'start' });
+  });
+}
+
 createRegionCardModules({
   document,
   window,
+  getAtlasRegions: currentAtlasRegionsForMultimodal,
+  onOpenFullProfile: openFullMultimodalProfile,
   getContext: () => ({
     atlasId: activeAtlasId(),
-    source: state.source,
+    source: mode === 'surface' ? nativeSession?.source : state.source,
     anatomyOnly: isPureAnatomyVolume(),
     english: uiLanguage === 'en',
     probe: activeLens === 'probe' || Boolean(coordinateFocus),
   }),
-  onOpenBrainMap: enableBrainMaps ? async mapId => {
-    const mapSelection = await brainMapsUI.resolveLinkSelection({ mapId }).catch(() => null);
-    if (!mapSelection || !supportsBrainMaps()) {
-      toast(uiLanguage === 'en' ? 'Brain map unavailable.' : '暂时无法打开该脑图。');
-      return;
-    }
-    setLens('maps', { mapSelection });
-  } : null,
+  onOpenBrainMap: enableBrainMaps ? openBrainMapFromProfile : null,
 });
 
 exportMenuExtras = mountExportMenuExtras({

@@ -9,6 +9,7 @@ import {
 import {
   formatVisitBadge,
   initVisitCounter,
+  isOfficialGitHubPages,
   VISIT_EXCLUDE_KEY,
 } from '../src/visit-counter.js';
 
@@ -146,6 +147,12 @@ test('visits worker falls back to private closed GitHub stats issue when KV is n
   assert.equal(calls.some(c => c.method === 'PATCH' && c.body.state === 'closed'), true);
 });
 
+test('official Pages hosts include both sides of the repository transfer', () => {
+  assert.ok(isOfficialGitHubPages(new URL('https://cognomicslab.github.io/CereLocus/')));
+  assert.ok(isOfficialGitHubPages(new URL('https://sonia1maslova.github.io/3D-brain/')));
+  assert.equal(isOfficialGitHubPages({ hostname: 'fork.cognomicslab.github.io' }), false);
+});
+
 test('third-party GitHub Pages forks skip visit reporting before accessing browser storage', async t => {
   const fetchImpl = t.mock.fn();
   const badge = { hidden: false };
@@ -233,6 +240,7 @@ test('visits worker enforces CORS and deduplicates channel visits and Zotero loo
   for (const origin of [
     'https://cerelocus.pages.dev',
     'https://3d-brain.pages.dev',
+    'https://cognomicslab.github.io',
     'https://sonia1maslova.github.io',
   ]) {
     const preflight = await request(endpoint, {
