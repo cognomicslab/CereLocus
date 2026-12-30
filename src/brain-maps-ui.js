@@ -8,6 +8,8 @@
  * without adding bytes to `docs/index.html`.
  */
 
+import { CEREBELLAR_REFERENCE_PET_IDS, MIN_FINE_POOL_SIZE } from './region-profile-metrics.js';
+
 const CATEGORY_COLORS = Object.freeze({
   networks: '#3b6cf6',
   cognition: '#d97706',
@@ -105,44 +107,97 @@ function formatMni(point) {
   return point.map(axis => Number(axis).toFixed(1)).join(', ') + ' mm';
 }
 
-function getSortedFiniteValues(payload, part = null) {
-  if (!payload || payload.cortexLabels) return null;
-  if (payload.zeroIsNonsignificant && payload.positiveValues) return payload.positiveValues;
-  if (payload.isParcellated) {
-    const isEnigmaCombined = Boolean(
-      payload.entry?.modes && (!payload.mode || payload.mode === 'combined'),
-    );
-    if (isEnigmaCombined && part === 'cortex' && payload.cortexParcelValues?.length) {
-      return payload.cortexParcelValues;
-    }
-    if (isEnigmaCombined && part === 'subcortex' && payload.subcortexParcelValues?.length) {
-      return payload.subcortexParcelValues;
-    }
-    if (payload.parcelValues) {
-      return payload.parcelValues;
-    }
-  }
-  let cached = sortedValuesCache.get(payload);
-  if (cached) return cached;
+function sortedObservations(sources, positiveOnly = false) {
   const finite = [];
-  for (const values of [payload.cortexValues, payload.subcortexValues]) {
+  for (const values of sources) {
     if (!values) continue;
     for (const value of values) {
-      if (!Number.isFinite(value) || (payload.zeroIsNonsignificant && value <= 0)) continue;
+      if (!Number.isFinite(value) || (positiveOnly && value <= 0)) continue;
       finite.push(value);
     }
   }
-  finite.sort((left, right) => left - right);
-  cached = new Float32Array(finite);
-  sortedValuesCache.set(payload, cached);
-  return cached;
+  return finite.sort((left, right) => left - right);
 }
 
-export function computeValuePercentile(payload, value, part = null) {
-  if (!Number.isFinite(value)) return null;
-  if (payload?.zeroIsNonsignificant && value <= 0) return null;
-  const sorted = getSortedFiniteValues(payload, part);
-  if (!sorted || sorted.length === 0) return null;
+function sortedStructureGroups(structures, subcortexValues) {
+  // Only the unsorted array is aligned to catalog.structures, including missing slots.
+  const groups = new Map();
+  structures.forEach((structure, index) => {
+    const value = subcortexValues[index];
+    if (!Number.isFinite(value)) return;
+    if (!groups.has(structure.group)) groups.set(structure.group, []);
+    groups.get(structure.group).push(value);
+  });
+  for (const values of groups.values()) values.sort((left, right) => left - right);
+  return groups;
+}
+
+function getSortedFiniteValues(payload, part, options = {}) {
+  if (!payload || payload.cortexLabels) return null;
+  if (payload.zeroIsNonsignificant && payload.positiveValues) {
+    return { sorted: payload.positiveValues, kind: 'all' };
+  }
+  const { isParcellated, zeroIsNonsignificant } = payload;
+  let cache = sortedValuesCache.get(payload);
+  if (!cache) {
+    cache = new Map();
+    sortedValuesCache.set(payload, cache);
+  }
+  // NeuroStore uses the original combined distribution of significant locations.
+  if (zeroIsNonsignificant || !part) {
+    if (!cache.has('all')) {
+      let sorted = isParcellated ? payload.parcelValues : null;
+      if (!sorted) {
+        const sources = [payload.cortexValues, payload.subcortexValues];
+        sorted = new Float32Array(sortedObservations(sources, zeroIsNonsignificant));
+      }
+      cache.set('all', { sorted, kind: 'all' });
+    }
+    return cache.get('all');
+  }
+  if (part === 'cortex') {
+    if (!cache.has(part)) {
+      const parcels = isParcellated ? payload.cortexParcelValues : null;
+      const sorted = parcels ?? sortedObservations([payload.cortexValues]);
+      cache.set(part, { sorted, kind: part });
+    }
+    return cache.get(part);
+  }
+
+  const structures = options.structures ?? options.catalog?.structures;
+  const group = options.structureGroup;
+  const mapId = options.mapId ?? payload.id;
+  const { subcortexValues } = payload;
+  if (group && structures && structures.length === subcortexValues?.length) {
+    if (cache.get('structures') !== structures) {
+      cache.set('structures', structures);
+      cache.set('groups', sortedStructureGroups(structures, subcortexValues));
+      cache.delete('non-cortex-no-cb');
+    }
+    const sorted = cache.get('groups').get(group);
+    if (sorted?.length >= MIN_FINE_POOL_SIZE) return { sorted, kind: group };
+    if (group !== 'cerebellum' && CEREBELLAR_REFERENCE_PET_IDS.has(mapId)
+      && cache.get('groups').has('cerebellum')) {
+      const kind = 'non-cortex-no-cb';
+      if (!cache.has(kind)) {
+        const values = subcortexValues.filter((_, index) =>
+          structures[index].group !== 'cerebellum'
+        );
+        cache.set(kind, { sorted: sortedObservations([values]), kind });
+      }
+      return cache.get(kind);
+    }
+  }
+  if (!cache.has('non-cortex')) {
+    const parcels = isParcellated ? payload.subcortexParcelValues : null;
+    const sorted = parcels ?? sortedObservations([subcortexValues]);
+    cache.set('non-cortex', { sorted, kind: 'non-cortex' });
+  }
+  return cache.get('non-cortex');
+}
+
+function percentileInPool(sorted, value) {
+  if (!sorted?.length || !Number.isFinite(value)) return null;
   let low = 0;
   let high = sorted.length;
   while (low < high) {
@@ -151,6 +206,50 @@ export function computeValuePercentile(payload, value, part = null) {
     else high = mid;
   }
   return clampNumber(Math.round((low / sorted.length) * 100), 0, 100);
+}
+
+export function computeValuePercentile(payload, value, part = null, options = {}) {
+  if (!Number.isFinite(value) || (payload?.zeroIsNonsignificant && value <= 0)) return null;
+  const pool = getSortedFiniteValues(payload, part, options);
+  return percentileInPool(pool?.sorted, value);
+}
+
+function englishOrdinal(value) {
+  if (value >= 11 && value <= 13) return value + 'th';
+  const suffix = { 1: 'st', 2: 'nd', 3: 'rd' }[value % 10] ?? 'th';
+  return value + suffix;
+}
+
+function formatPercentileLabel(payload, pool, percentile, label) {
+  if (percentile === null) return null;
+  if (payload.zeroIsNonsignificant) {
+    return payload.isParcellated
+      ? label(
+        `显著脑区第 ${percentile} 百分位`,
+        `${percentile}th percentile among significant parcels`,
+      )
+      : label(
+        `显著区域第 ${percentile} 百分位`,
+        `${percentile}th percentile among significant locations`,
+      );
+  }
+
+  const size = pool.sorted.length;
+  const scopes = {
+    cortex: payload.isParcellated
+      ? [`皮层 ${size} 分区`, `${size} cortical parcels`]
+      : ['皮层有效观测', 'valid cortical observations'],
+    subcortex: [`皮层下 ${size} 核团`, `${size} subcortical nuclei`],
+    cerebellum: [`小脑 ${size} 小叶`, `${size} cerebellar lobules`],
+    brainstem: [`脑干 ${size} 结构`, `${size} brainstem structures`],
+    'non-cortex': [`非皮层 ${size} 结构`, `${size} non-cortical structures`],
+    'non-cortex-no-cb': [
+      `非皮层（不含小脑）${size} 结构`, `${size} non-cortical (excl. cerebellum) structures`,
+    ],
+    all: ['全脑有效观测', 'valid brain observations'],
+  };
+  const [zh, en] = scopes[pool.kind];
+  return label(`${zh}第 ${percentile} 百分位`, `${englishOrdinal(percentile)} percentile across ${en}`);
 }
 
 export function recommendedDisplayMode(entry, selection = {}) {
@@ -1101,41 +1200,13 @@ export function createBrainMapsUI({
       formatted = formatNumber(hit.value, activePayload.scaleKind) + (unit ? ` ${unit}` : '');
     }
 
-    const percentile = computeValuePercentile(activePayload, hit.value, hit.part);
-    let percentileLabel = null;
-    if (Number.isFinite(percentile)) {
-      if (activePayload.zeroIsNonsignificant && !activePayload.isParcellated) {
-        percentileLabel = label(
-          `显著区域第 ${percentile} 百分位`,
-          `${percentile}th percentile among significant locations`,
-        );
-      } else if (activePayload.zeroIsNonsignificant) {
-        percentileLabel = label(
-          `显著脑区第 ${percentile} 百分位`,
-          `${percentile}th percentile among significant parcels`,
-        );
-      } else if (entry.modes && (!selection.mode || selection.mode === 'combined')) {
-        percentileLabel = hit.part === 'subcortex'
-          ? label(
-            `皮层下 14 核团第 ${percentile} 百分位`,
-            `${percentile}th percentile across 14 subcortical nuclei`,
-          )
-          : label(
-            `皮层 68 分区第 ${percentile} 百分位`,
-            `${percentile}th percentile across 68 cortical parcels`,
-          );
-      } else if (activePayload.isParcellated) {
-        percentileLabel = label(
-          `有效分区第 ${percentile} 百分位`,
-          `${percentile}th percentile across valid parcels`,
-        );
-      } else {
-        percentileLabel = label(
-          `全脑有效观测第 ${percentile} 百分位`,
-          `${percentile}th percentile across valid brain`,
-        );
-      }
-    }
+    const pool = getSortedFiniteValues(activePayload, hit.part, {
+      mapId: activePayload?.id || selection.id,
+      structureGroup: hit.structureGroup,
+      structures: catalog.structures,
+    });
+    const percentile = percentileInPool(pool?.sorted, hit.value);
+    const percentileLabel = formatPercentileLabel(activePayload, pool, percentile, label);
 
     return {
       title: locationLabel,
@@ -1164,9 +1235,11 @@ export function createBrainMapsUI({
       dot.setAttribute('aria-hidden', 'true');
       hoverPill.append(dot);
     }
-    const text = activePayload?.cortexLabels
-      ? `${info.title} · ${info.valueText}`
-      : `${info.title} · ${info.valueText}`;
+    const parts = [info.title, info.valueText];
+    if (!activePayload.zeroIsNonsignificant && info.percentileLabel) {
+      parts.push(info.percentileLabel);
+    }
+    const text = parts.join(' · ');
     hoverPill.append(make('span', '', text));
     hoverPill.hidden = false;
   }

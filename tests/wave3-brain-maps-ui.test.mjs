@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import { gunzipSync } from 'node:zlib';
+import { decodeScalarMap } from '../src/brain-maps-data.js';
 import { UI_STRINGS } from '../src/i18n.js';
 import { buildShareUrl, parseDeepLink } from '../src/deep-link.js';
 import {
@@ -360,6 +362,100 @@ function createNetworkFixture({ payload = {}, legend = null, getLanguage } = {})
   const readText = id => textOf(body.children.find(node => node.id === id));
   return { ui, bar, controls, readText };
 }
+
+test('parcel ranks use each cortical parcel once and preserve the unsplit API', async () => {
+  const payload = {
+    isParcellated: true,
+    parcelValues: Float32Array.of(1, 2, 3, 4, 5),
+    cortexParcelValues: Float32Array.of(1, 2),
+    subcortexParcelValues: Float32Array.of(3, 4, 5),
+    cortexValues: Float32Array.of(1, 1, 1, 2),
+    subcortexValues: Float32Array.of(5, NaN, 3, 4),
+  };
+  assert.equal(computeValuePercentile(payload, 1), 20);
+  assert.equal(computeValuePercentile(payload, 1, 'cortex'), 50);
+  assert.equal(computeValuePercentile(payload, 3, 'subcortex'), 33);
+  const { ui, readText } = createNetworkFixture({ payload, getLanguage: () => 'zh' });
+  assert.ok(await ui.activate({ id: 'ahba', gene: 'DRD2' }));
+  ui.handleHover({ part: 'cortex', value: 1 });
+  assert.match(readText('brainMapHoverPill'), /皮层 2 分区第 50 百分位/);
+});
+
+test('continuous and parcel maps match nuclei and lobules by structure index', async () => {
+  const { structures } = catalog;
+  const subcortexValues = Float32Array.from(structures, (_, index) => index + 1);
+  for (const isParcellated of [true, false]) {
+    const payload = {
+      isParcellated,
+      cortexValues: Float32Array.of(101, 102, NaN, 102, 103),
+      subcortexValues,
+      subcortexParcelValues: subcortexValues.slice().sort(),
+    };
+    const rank = (value, structureGroup) => computeValuePercentile(
+      payload, value, 'subcortex', { structureGroup, catalog },
+    );
+    assert.equal(rank(8, 'subcortex'), 50);
+    assert.equal(rank(29, 'cerebellum'), 50);
+    assert.equal(rank(5, 'brainstem'), 12);
+    assert.equal(rank(8, undefined), 19);
+    if (isParcellated) continue;
+    assert.equal(computeValuePercentile(payload, 102, 'cortex'), 75);
+    assert.equal(computeValuePercentile(payload, 102), 98);
+    let language = 'zh';
+    const { ui, readText } = createNetworkFixture({ payload, getLanguage: () => language });
+    assert.ok(await ui.activate({ id: 'pet_d2' }));
+    ui.handleHover({ part: 'cortex', value: 102 });
+    assert.match(readText('brainMapHoverPill'), /皮层有效观测第 75 百分位/);
+    ui.handleHover({ part: 'subcortex', structureGroup: 'subcortex', value: 8 });
+    assert.match(readText('brainMapHoverPill'), /皮层下 14 核团第 50 百分位/);
+    ui.handleHover({ part: 'subcortex', structureGroup: 'brainstem', value: 5 });
+    assert.match(readText('brainMapHoverPill'), /非皮层（不含小脑）15 结构第 33 百分位/);
+    ui.handlePick({ part: 'subcortex', structureGroup: 'cerebellum', value: 29 });
+    assert.match(readText('brainMapInfoCard'), /小脑 28 小叶第 50 百分位/);
+    language = 'en';
+    ui.setLanguage();
+    assert.match(readText('brainMapInfoCard'), /50th percentile across 28 cerebellar lobules/);
+  }
+});
+
+test('brainstem hover uses the same 15 non-cerebellar structures as the MNI profile', async () => {
+  const index = catalog.structures.findIndex(item => item.group === 'brainstem');
+  const options = { catalog, structureGroup: 'brainstem' };
+  for (const [id, expected] of [
+    ['pet_5ht1b', 7], ['pet_5ht2a', 7], ['pet_d2', 7], ['pet_5ht1a', 33],
+  ]) {
+    const entry = catalog.maps.find(item => item.id === id);
+    const bytes = readFileSync(resolve('public/brain-maps', entry.file));
+    const payload = decodeScalarMap(gunzipSync(bytes));
+    const value = payload.subcortexValues[index];
+    const rank = settings => computeValuePercentile(payload, value, 'subcortex', settings);
+    const unfiltered = rank(options);
+    assert.equal(rank({ ...options, mapId: id }), expected);
+    assert.equal(rank(options), unfiltered);
+    assert.ok(unfiltered > expected);
+    payload.id = id;
+    assert.equal(rank(options), expected);
+    assert.equal(rank({ ...options, mapId: 'pet_nat' }), unfiltered);
+    const { ui, readText } = createNetworkFixture({ payload, getLanguage: () => 'en' });
+    assert.ok(await ui.activate({ id }));
+    ui.handleHover({ part: 'subcortex', structureGroup: 'brainstem', value });
+    const ordinal = expected === 7 ? '7th' : '33rd';
+    assert.ok(readText('brainMapHoverPill').includes(
+      ordinal + ' percentile across 15 non-cortical (excl. cerebellum) structures',
+    ));
+  }
+});
+
+test('a fine group needs five finite observations, including tied values', () => {
+  const structures = Array.from({ length: 6 }, () => ({ group: 'subcortex' }));
+  structures.push({ group: 'brainstem' });
+  const rank = values => computeValuePercentile(
+    { subcortexValues: values }, 2, 'subcortex', { structureGroup: 'subcortex', structures },
+  );
+  assert.equal(rank([1, 2, 2, 3, NaN, NaN, 10]), 60);
+  assert.equal(rank([1, 2, 2, 3, 4, NaN, 10]), 60);
+  assert.equal(rank([1, 2, 2, 3, NaN, NaN, 0]), 80);
+});
 
 test('continuous NeuroStore picker, legend and readouts distinguish cortex and nuclei', async () => {
   let language = 'zh';

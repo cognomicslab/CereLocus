@@ -97,6 +97,44 @@ export function loadGeneIndex() {
   });
 }
 
+function validGeneProfile(data, atlasId) {
+  const { regionIds, geneSets, markerGenes, scaleMax, missingByte } = data;
+  if (data.atlasId !== atlasId || scaleMax !== 250 || missingByte !== 255 ||
+      !Array.isArray(regionIds) || !regionIds.length ||
+      new Set(regionIds).size !== regionIds.length) {
+    return false;
+  }
+
+  const validCounts = values => Array.isArray(values) && values.length === regionIds.length &&
+    values.every(value => Number.isSafeInteger(value) && value >= 0);
+  const counts = [regionIds, data.rawSampleCounts, data.rawDonorCounts, data.mirroredDonorCounts];
+  if (!counts.every(validCounts)) return false;
+
+  const validSet = set => typeof set?.id === 'string' &&
+    Number.isSafeInteger(set.matchedCount) && set.matchedCount >= 0 &&
+    Number.isSafeInteger(set.declaredCount) && set.declaredCount >= set.matchedCount &&
+    validCounts(set.codeSums) && validCounts(set.validCounts) &&
+    set.validCounts.every((count, index) =>
+      count <= set.matchedCount && set.codeSums[index] <= count * scaleMax,
+    );
+  const validMarker = marker => typeof marker?.symbol === 'string' &&
+    validCounts(marker.codes) &&
+    marker.codes.every(code => code <= scaleMax || code === missingByte);
+  return Array.isArray(geneSets) && geneSets.length === 14 && geneSets.every(validSet) &&
+    Array.isArray(markerGenes) && markerGenes.length === 12 && markerGenes.every(validMarker);
+}
+
+export function loadGeneProfile(atlasId) {
+  if (typeof atlasId !== 'string' || !/^[a-z0-9-]+$/.test(atlasId)) {
+    return Promise.reject(new Error('Invalid AHBA atlas ID'));
+  }
+  return loadAsset(`genes-profile/${atlasId}.json`, async response => {
+    const data = await readJson(response);
+    if (!validGeneProfile(data, atlasId)) throw new Error('Invalid AHBA gene profile');
+    return data;
+  });
+}
+
 export function loadMapCatalog() {
   return loadAsset('reference-maps-catalog.json', async (response) => {
     const catalog = await readJson(response);

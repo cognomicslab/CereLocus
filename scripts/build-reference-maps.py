@@ -45,7 +45,15 @@ HUMAN_ATLAS_IDS = [
     "destrieux2009",
 ]
 
-# 36 flagship zero-duplicate neuromaps annotations across 5 categories
+CEREBELLAR_REF_PET_IDS = {
+    "pet_5ht1a", "pet_5ht1b", "pet_5ht2a", "pet_5ht4", "pet_5ht6", "pet_5htt",
+    "pet_d1", "pet_d2", "pet_mglur5", "pet_m1",
+}
+BILATERAL_MIRRORED_SV_IDS = {
+    "enigma_mdd_sv", "enigma_bd_sv", "enigma_adhd_sv", "enigma_asd_sv", "enigma_ocd_sv",
+}
+
+
 NEUROMAPS_SPECS: list[dict[str, Any]] = [
     # 1. Neurotransmitter Receptors & Transporters (20 PET maps, native MNI152)
     {"id": "pet_5ht1a", "category": "receptors", "source": "beliveau2017", "desc": "cumi101", "space": "MNI152", "res": "1mm",
@@ -81,7 +89,8 @@ NEUROMAPS_SPECS: list[dict[str, Any]] = [
      "scale": "sequential", "citation": "Jaworska et al. (2020) Neuropsychopharmacology", "doi": "10.1038/s41386-020-0662-7",
      "noteZh": "同时覆盖纹状体与皮层外 D2/D3 受体，与奖赏学习及抗精神病药效密切相关。", "noteEn": "Captures both striatal and extrastriatal D2/D3 binding; central to reward learning and psychosis."},
     {"id": "pet_dat", "category": "receptors", "source": "dukart2018", "desc": "fpcit", "space": "MNI152", "res": "3mm",
-     "nameZh": "DAT 多巴胺转运体", "nameEn": "DAT Dopamine Transporter", "tracer": "[123I]FP-CIT · SPECT", "unit": "SUVr",
+     "nameZh": "DAT 多巴胺转运体", "nameEn": "DAT Dopamine Transporter",
+     "tracer": "[123I]FP-CIT · SPECT", "unit": "SUVr (scaled a.u.)",
      "scale": "sequential", "citation": "Dukart et al. (2018) Sci Rep", "doi": "10.1038/s41598-018-22444-0",
      "noteZh": "高度特异集中于尾状核与壳核，是帕金森病多巴胺能通路受损的经典影像标志。", "noteEn": "Highly localized to caudate and putamen; classic clinical imaging marker of nigrostriatal integrity."},
     {"id": "pet_gabaa", "category": "receptors", "source": "norgaard2021", "desc": "flumazenil", "space": "MNI152", "res": "1mm",
@@ -97,7 +106,8 @@ NEUROMAPS_SPECS: list[dict[str, Any]] = [
      "scale": "sequential", "citation": "Naganawa et al. (2020) J Nucl Med", "doi": "10.2967/jnumed.120.244970",
      "noteZh": "在新皮层、纹状体与海马高表达，支撑注意觉醒与情景记忆。", "noteEn": "High across neocortex, striatum, and hippocampus; supports attention and episodic memory."},
     {"id": "pet_vacht", "category": "receptors", "source": "aghourian2017", "desc": "feobv", "space": "MNI152", "res": "1mm",
-     "nameZh": "VAChT 囊泡乙酰胆碱转运体", "nameEn": "VAChT Cholinergic Transporter", "tracer": "[18F]FEOBV · PET", "unit": "SUVr",
+     "nameZh": "VAChT 囊泡乙酰胆碱转运体", "nameEn": "VAChT Cholinergic Transporter",
+     "tracer": "[18F]FEOBV · PET", "unit": "SUVr (scaled a.u.)",
      "scale": "sequential", "citation": "Aghourian et al. (2017) Mol Psychiatry", "doi": "10.1038/mp.2017.183",
      "noteZh": "标记胆碱能神经末梢密度，在纹状体与基底前脑投射区尤为显著。", "noteEn": "Indexes presynaptic cholinergic terminal density, strongest in striatum and basal forebrain targets."},
     {"id": "pet_a4b2", "category": "receptors", "source": "hillmer2016", "desc": "flubatine", "space": "MNI152", "res": "1mm",
@@ -322,7 +332,17 @@ def load_atlas_volume(atlas_id: str) -> dict[str, Any]:
         for line in labels_txt.splitlines():
             parts = line.strip().split()
             if len(parts) >= 2 and parts[0].isdigit():
-                labels.append({"id": int(parts[0]), "source_name": parts[1], "group": "cortex"})
+                hemisphere = None
+                if "_LH_" in parts[1]:
+                    hemisphere = "left"
+                elif "_RH_" in parts[1]:
+                    hemisphere = "right"
+                labels.append({
+                    "id": int(parts[0]),
+                    "source_name": parts[1],
+                    "group": "cortex",
+                    "hemisphere": hemisphere,
+                })
         return {"id": atlas_id, "data": data, "affine": nii.affine, "labels": labels}
 
     atlas_dir = PUBLIC / "atlases" / atlas_id
@@ -350,13 +370,33 @@ def load_atlas_volume(atlas_id: str) -> dict[str, Any]:
     return {"id": atlas_id, "data": combined, "affine": affine, "labels": labels}
 
 
-def build_surface_to_atlas_indices(atlas: dict[str, Any], surf_coords: np.ndarray, max_dist_mm: float = 3.5) -> np.ndarray:
-    """Assign each fsLR 32k MNI152 cortical vertex to its nearest cortical parcel within max_dist_mm."""
-    cortical_ids = {
-        int(row["id"])
-        for row in atlas["labels"]
-        if str(row.get("group", "cortex")).lower() in ("cortex", "")
-    }
+def build_surface_to_atlas_indices(
+    atlas: dict[str, Any], surf_coords: np.ndarray, max_dist_mm: float = 3.5
+) -> np.ndarray:
+    """Keep both voxel lookup and ribbon snapping ipsilateral across the fissure."""
+    left_ids = set()
+    right_ids = set()
+    untyped_ids = set()
+    for row in atlas["labels"]:
+        if str(row.get("group", "cortex")).lower() not in ("cortex", ""):
+            continue
+        region_id = int(row["id"])
+        if row.get("hemisphere") == "left":
+            left_ids.add(region_id)
+        elif row.get("hemisphere") == "right":
+            right_ids.add(region_id)
+        else:
+            untyped_ids.add(region_id)
+
+    half = len(surf_coords) // 2
+    left = assign_hemisphere(atlas, surf_coords[:half], left_ids | untyped_ids, max_dist_mm)
+    right = assign_hemisphere(atlas, surf_coords[half:], right_ids | untyped_ids, max_dist_mm)
+    return np.concatenate([left, right])
+
+
+def assign_hemisphere(
+    atlas: dict[str, Any], surf_coords: np.ndarray, cortical_ids: set[int], max_dist_mm: float
+) -> np.ndarray:
     data = atlas["data"]
     affine = atlas["affine"]
     inv_affine = np.linalg.inv(affine)
@@ -553,7 +593,7 @@ def parse_enigma_map(spec: dict[str, Any], dk_source_to_id: dict[str, int]) -> t
         values[key] = round(d_val, 4)
         entry: dict[str, Any] = {"d": round(d_val, 4)}
         se = parse_number(row.get("se_icv"))
-        if se is not None:
+        if se is not None and se > 0:
             entry["se"] = round(se, 4)
         pobs = parse_number(row.get("pobs"))
         if pobs is not None:
@@ -645,6 +685,7 @@ def main() -> None:
             "id": mid,
             "category": spec["category"],
             "ecosystem": "neuromaps",
+            **({"cerebellarRef": True} if mid in CEREBELLAR_REF_PET_IDS else {}),
             "nameZh": spec["nameZh"],
             "nameEn": spec["nameEn"],
             "tracer": spec["tracer"],
@@ -677,6 +718,7 @@ def main() -> None:
             "id": mid,
             "category": "enigma",
             "ecosystem": "enigma",
+            **({"bilateralMirroredSv": True} if mid in BILATERAL_MIRRORED_SV_IDS else {}),
             "disorder": spec["disorder"],
             "metric": spec["metric"],
             "nameZh": spec["nameZh"],

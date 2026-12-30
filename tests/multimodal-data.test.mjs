@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { gzipSync } from 'fflate';
 import { mountBetaLabMenu } from '../src/beta-lab-menu.js';
@@ -11,6 +12,7 @@ import {
   loadAtlasMaps,
   loadGeneIndex,
   loadGeneMatrix,
+  loadGeneProfile,
   loadMapCatalog,
   spatialPearson,
   topRegionGenes,
@@ -179,6 +181,61 @@ test(
     assert.equal(calls.length, 6);
   },
 );
+
+test('gene profiles reject unsafe IDs and file URLs before fetching', async context => {
+  const fetchMock = context.mock.method(globalThis, 'fetch', async () => Response.error());
+  for (const id of ['', '../foo', 'AAL3', 'foo/bar', null, undefined]) {
+    await assert.rejects(loadGeneProfile(id), /atlas ID/);
+  }
+  const previous = globalThis.location;
+  try {
+    globalThis.location = { protocol: 'file:' };
+    await assert.rejects(loadGeneProfile('local-only'), /HTTP/);
+  } finally {
+    if (previous === undefined) delete globalThis.location;
+    else globalThis.location = previous;
+  }
+  assert.equal(fetchMock.mock.callCount(), 0);
+});
+
+test('gene profiles retry HTTP and schema failures and share in-flight loads', async context => {
+  const file = 'public/multimodal/genes-profile/aal3.json';
+  const profile = JSON.parse(await readFile(file, 'utf8'));
+  let response = new Response(null, { status: 503 });
+  const fetchMock = context.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, './multimodal/genes-profile/aal3.json');
+    return response;
+  });
+  await assert.rejects(loadGeneProfile('aal3'), /503/);
+  const invalid = [
+    { schema_version: 2 },
+    { atlasId: 'other' },
+    { scaleMax: 249 },
+    { missingByte: 254 },
+    { regionIds: profile.regionIds.map(() => 1) },
+    { rawSampleCounts: [] },
+    { rawDonorCounts: [] },
+    { mirroredDonorCounts: [] },
+    { markerGenes: [] },
+    { geneSets: [] },
+    { geneSets: profile.geneSets.map(set => ({ ...set, codeSums: [] })) },
+    { geneSets: profile.geneSets.map(set => ({ ...set, validCounts: [] })) },
+    { markerGenes: profile.markerGenes.map(marker => ({ ...marker, codes: [] })) },
+    { markerGenes: profile.markerGenes.map(marker => ({
+      ...marker,
+      codes: marker.codes.map(() => 251),
+    })) },
+  ];
+  for (const overrides of invalid) {
+    response = Response.json({ ...profile, ...overrides });
+    await assert.rejects(loadGeneProfile('aal3'), /schema|profile/);
+  }
+  response = Response.json(profile);
+  const first = loadGeneProfile('aal3');
+  assert.equal(first, loadGeneProfile('aal3'));
+  assert.deepEqual(await first, profile);
+  assert.equal(fetchMock.mock.callCount(), invalid.length + 2);
+});
 
 function element() {
   return {

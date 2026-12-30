@@ -1,4 +1,14 @@
-import { loadAtlasMaps, loadMapCatalog } from './multimodal-data.js';
+import {
+  MEG_SYMBOLS,
+  buildRegionMultimodalProfile,
+  clinicalReadout,
+  computePoolStats,
+  disorderCode,
+  formatSigFigs,
+  percentileText,
+  strongestClinicalHit,
+} from './region-profile-metrics.js';
+import { createProfileView, loadProfileAssets } from './region-profile-view.js';
 
 export const CARD_MODULES = ['cognition', 'network', 'tracts', 'multimodal', 'crossAtlas'];
 export const DEFAULT_ENABLED_MODULES = new Set(['cognition', 'network']);
@@ -33,17 +43,7 @@ export function supportsRegionMaps({ atlasId, source, anatomyOnly, protocol }) {
 }
 
 export function regionMetric(values, regionId) {
-  const value = values?.[String(regionId)];
-  if (!Number.isFinite(value)) return null;
-  const valid = Object.values(values).filter(Number.isFinite);
-  const mean = valid.reduce((sum, observation) => sum + observation, 0) / valid.length;
-  const variance = valid.reduce((sum, observation) =>
-    sum + (observation - mean) ** 2, 0) / valid.length;
-  // Use the same empirical CDF as the whole-brain map. Tied observations share a rank.
-  const count = valid.filter(observation => observation <= value).length;
-  const percentile = 100 * count / valid.length;
-  const z = variance > 0 ? (value - mean) / Math.sqrt(variance) : null;
-  return { value, percentile, z };
+  return computePoolStats(values, regionId);
 }
 
 export function regionMetrics(catalog, atlas, regionId) {
@@ -54,54 +54,194 @@ export function regionMetrics(catalog, atlas, regionId) {
   }
   const available = [...metrics.values()];
   // PET units differ by tracer. Compare relative ranks, never raw binding values.
-  const receptor = available
-    .filter(entry => entry.id.startsWith('pet_') && /Receptor/i.test(entry.nameEn))
+  const transmitter = available
+    .filter(entry => entry.id.startsWith('pet_'))
     .sort((left, right) => right.percentile - left.percentile)[0];
-  const hierarchy = metrics.get('org_sa_axis') || metrics.get('micro_myelin') ||
-    metrics.get('org_myelin');
-  const physiology = metrics.get('metab_cmrglc') || metrics.get('met_cmrglu') ||
-    metrics.get('meg_alpha');
+  const hierarchy = metrics.get('org_sa_axis') || metrics.get('micro_myelin');
+  const physiology = metrics.get('metab_cmrglc') || metrics.get('meg_alpha');
   const clinical = atlas.atlasId === 'desikan-killiany' && available
     .filter(entry => entry.id.startsWith('enigma_'))
     .sort((left, right) => Math.abs(right.value) - Math.abs(left.value))[0];
-  return [receptor, hierarchy, physiology, clinical].filter(Boolean);
+  return [transmitter, hierarchy, physiology, clinical].filter(Boolean);
 }
 
-const ENIGMA_DISORDERS = Object.freeze({
-  scz: { zh: '精神分裂症', en: 'SCZ' },
-  mdd: { zh: '重度抑郁', en: 'MDD' },
-  bd: { zh: '双相障碍', en: 'BD' },
-  adhd: { zh: '多动症', en: 'ADHD' },
-  asd: { zh: '孤独症', en: 'ASD' },
-  ocd: { zh: '强迫症', en: 'OCD' },
-  epi: { zh: '癫痫', en: 'Epilepsy' },
-  tlel: { zh: '左侧颞叶癫痫', en: 'TLE-L' },
-  '22q': { zh: '22q11.2 缺失', en: '22q11.2' },
-});
-
-function metricLabel(entry, english) {
-  if (entry.id.startsWith('pet_')) return entry.nameEn.split(' ')[0];
-  if (entry.id === 'org_sa_axis') return english ? 'S–A Axis' : 'S–A 轴';
-  if (entry.id.includes('myelin')) {
-    return english ? 'Myelin proxy (T1w/T2w)' : '髓鞘相关 (T1w/T2w)';
-  }
-  if (entry.id.startsWith('enigma_')) {
-    const parts = entry.id.split('_');
-    const disorder = ENIGMA_DISORDERS[parts[1]];
-    const measure = parts[2] === 'sv'
-      ? (english ? 'SV' : '皮层下体积')
-      : (english ? 'CT' : '皮层厚度');
-    const name = disorder
-      ? (english ? disorder.en : disorder.zh)
-      : (parts[1] || '').toUpperCase();
-    return english ? `ENIGMA ${name} (${measure})` : `ENIGMA ${name}·${measure}`;
-  }
-  return entry.id === 'meg_alpha' ? 'MEG α' : 'CMRGlu';
+function fingerprintBarcode(view, items, english) {
+  const { make, label, paint } = view;
+  const strip = make('span', 'mm-fp-barcode');
+  items.forEach((item, index) => {
+    const cell = make('span', 'mm-fp-cell');
+    const previous = items[index - 1];
+    if (previous && item.group && item.group !== previous.group) {
+      cell.className += item.kind === 'synaptic' ? ' mm-fp-synapse' : ' mm-fp-family';
+    }
+    const name = item.symbol || item.shortLabel || label(item);
+    cell.title = name + ' · ' + percentileText(item);
+    if (item.pool?.excludeCerebellum) cell.title += ' · ' + item.pool.label;
+    if (item.lowSpecificBinding) cell.title += english ? ' · Near ref' : ' · 接近参照水平';
+    if (item.cerebellarCaveat) {
+      cell.title += english ? ' · Cerebellar reference, use caution' : ' · 小脑参照区，慎作解读';
+    }
+    paint(cell, item.cerebellarCaveat ? null : item.percentile);
+    strip.append(cell);
+  });
+  return strip;
 }
 
-function formatPercentile(value, english) {
-  const rounded = Math.round(value);
-  return english ? `${rounded}th pct` : `第 ${rounded} 百分位`;
+function corticalRows(view, row, profile, english) {
+  const { rail, marker, make, bandBar } = view;
+  const { hierarchy, meg } = profile;
+  const { saAxis, fcGrad1, evoExp, myelin, thickness } = hierarchy;
+  const hasAxis = saAxis.percentile !== null;
+  const track = rail(hasAxis ? saAxis : fcGrad1);
+  if (hasAxis) marker(track, 'mm-fp-tick', fcGrad1);
+  marker(track, 'mm-fp-diamond', evoExp);
+  const micro = [
+    (english ? 'Mye ' : '髓鞘 ') + percentileText(myelin),
+    (english ? 'Thk ' : '厚度 ') + percentileText(thickness),
+  ];
+  row('hierarchy', english ? 'Hierarchy' : '层级微结构', track, micro.join(' · '));
+  const bands = make('span', 'mm-fp-bands');
+  meg.bands.forEach((item, index) => bands.append(bandBar(item, MEG_SYMBOLS[index])));
+  row('meg', english ? 'MEG' : 'MEG 节律', bands, 'τ ' + percentileText(meg.timescale));
+}
+
+function geneRow(view, row, genetics, english) {
+  const { coverage, genePc1, markerGenes } = genetics;
+  let trust = english ? 'No data' : '无数据';
+  if (coverage.tier === 'direct') {
+    trust = coverage.rawDonors + (english ? ' donors' : '供体');
+  }
+  if (coverage.tier === 'mirrored') trust = english ? 'Mirror only' : '仅镜像';
+  const strip = fingerprintBarcode(view, markerGenes, english);
+  const geneLabel = row('genes', english ? 'Genes' : '遗传表达', strip,
+    genePc1.percentile === null ? '' : 'PC1 ' + percentileText(genePc1));
+  const badge = view.make('span', 'mm-fp-trust', trust);
+  badge.title = coverage.fullText;
+  geneLabel.append(badge);
+}
+
+function clinicalRow(view, row, clinical, english) {
+  const { make, paint } = view;
+  const strip = make('span', 'mm-fp-barcode');
+  for (const item of clinical.items) {
+    const cell = make('span', 'mm-fp-cell');
+    // A fixed ±0.5 d scale keeps the colors comparable across regions.
+    paint(cell, item.d === null ? null : 50 + 100 * item.d);
+    cell.title = disorderCode(item.disorder) + ' · ' + clinicalReadout(item, english);
+    if (item.fdrUnreported) {
+      cell.title += english ? ' · FDR unreported' : ' · FDR 未报告';
+      if (item.p !== null) {
+        cell.title += ' · p ' + formatSigFigs(item.p) + (english ? ' (uncorr.)' : ' (未校正)');
+      }
+    }
+    if (item.fdrSignificant) {
+      cell.title += ' · FDR < 0.05';
+      cell.append(make('span', 'mm-fp-fdr'));
+    }
+    strip.append(cell);
+  }
+  const hit = strongestClinicalHit(clinical);
+  let result = english ? 'No FDR hit' : '无显著差异';
+  if (hit) {
+    result = disorderCode(hit.disorder) + ' ' + clinicalReadout(hit, english) + '*';
+  } else if (clinical.allUnreportedFdr) {
+    result = english ? 'FDR unreported' : 'FDR 未报告';
+  } else if (clinical.hasUnreportedFdr) {
+    result = english ? 'FDR partial' : '部分未报告 FDR';
+  }
+  row('clinical', english ? 'Clinical' : '临床', strip, result).title = "ENIGMA · Cohen's d";
+}
+
+function fingerprintNotes(profile, english) {
+  const notes = [profile.referencePool.label];
+  if (!profile.isCortical) notes.push(english ? 'Cortical rows hidden' : '已隐藏皮层专属维度');
+  if (profile.isCerebellum) {
+    notes.push(english ? 'Hatched PET uses a cerebellar reference, use caution'
+      : '斜线 PET 以小脑为参照区，慎作解读');
+  }
+  if (!profile.clinical.available) {
+    notes.push(english ? 'ENIGMA covers DK cortex and subcortex only'
+      : 'ENIGMA 临床数据仅原生支持 DK 图谱的皮层和皮层下区');
+  } else if (profile.clinical.hasUnreportedFdr) {
+    notes.push(english
+      ? 'ENIGMA * FDR < 0.05 (5 SV omit FDR)'
+      : 'ENIGMA * FDR < 0.05（5 项 SV 未报告 FDR）');
+  } else {
+    notes.push('ENIGMA * FDR < 0.05');
+  }
+  return notes.join(' · ');
+}
+
+function appendProfileAction(body, make, options, profile, english) {
+  const { onOpenFullProfile, onOpenBrainMap } = options;
+  if (onOpenFullProfile) {
+    const text = english ? 'Full Multimodal Profile ↗' : '完整多模态剖面 ↗';
+    const action = make('button', 'mm-fp-open-dialog', text);
+    action.type = 'button';
+    action.onclick = () => onOpenFullProfile();
+    body.append(action);
+  } else if (onOpenBrainMap) {
+    // Standalone cards without a details dialog retain a direct map action.
+    const { extremes, metabolism } = profile;
+    const target = extremes.high[0] || extremes.low[0] || metabolism.items[2];
+    if (target.value === null) return;
+    const text = (target.shortLabel || 'CBF') + (english ? ' map ↗' : ' 脑图 ↗');
+    const action = make('button', 'mm-fp-open-map', text);
+    action.type = 'button';
+    action.onclick = () => onOpenBrainMap(target.id);
+    body.append(action);
+  }
+}
+
+function renderFingerprint(body, profile, options, english) {
+  const view = createProfileView(options.document, english);
+  const { make, rail } = view;
+  const { extremes, metabolism, genetics, clinical } = profile;
+  const headline = profile.summary.headline;
+  const summary = make('div', 'mm-fp-summary');
+  summary.title = headline;
+  // Keep hyphenated PET names and their ranks together on the two-line card.
+  for (const part of headline.split(/([↑↓]\S+ P\d+)/)) {
+    if (!part) continue;
+    if (part.startsWith('↑') || part.startsWith('↓')) {
+      summary.append(make('span', 'mm-fp-target', part));
+    } else {
+      summary.append(part);
+    }
+  }
+  body.replaceChildren(summary);
+
+  function row(key, name, graphic, reading) {
+    const line = make('div', 'mm-fp-row mm-fp-' + key);
+    const caption = make('span', 'mm-fp-label', name);
+    const readout = make('span', 'mm-fp-readout', reading);
+    readout.title = reading;
+    line.append(caption, graphic, readout);
+    body.append(line);
+    return caption;
+  }
+
+  function extremeText(items, arrow) {
+    return items.length ? arrow + items.map(item => item.shortLabel).join('/') : '';
+  }
+  const targets = [extremeText(extremes.high, '↑'), extremeText(extremes.low, '↓')];
+  const none = english ? 'None standout' : '无突出靶点';
+  const targetsStrip = fingerprintBarcode(view, profile.transmitters, english);
+  row('pet', english ? 'Transmitters' : '递质/突触', targetsStrip,
+    targets.filter(Boolean).join(' ') || none);
+  if (profile.isCortical) corticalRows(view, row, profile, english);
+
+  const [glucose, , flow] = metabolism.items;
+  const single = metabolism.subcorticalSingleTrack;
+  const glucoseRank = (english ? 'Glu ' : '糖 ') + percentileText(glucose);
+  const flowRank = (english || single ? 'CBF ' : '血 ') + percentileText(flow);
+  row('metabolism', english ? 'Metabolism' : '脑代谢',
+    single ? rail(flow) : fingerprintBarcode(view, metabolism.items, english),
+    single ? flowRank : glucoseRank + ' · ' + flowRank);
+  geneRow(view, row, genetics, english);
+  if (clinical.available) clinicalRow(view, row, clinical, english);
+  body.append(make('div', 'mm-fp-footnote', fingerprintNotes(profile, english)));
+  appendProfileAction(body, make, options, profile, english);
 }
 
 function element(document, tag, content, className) {
@@ -111,7 +251,8 @@ function element(document, tag, content, className) {
   return node;
 }
 
-function mountRegionMaps(document, anchor, onOpenBrainMap) {
+function mountRegionMaps(anchor, options) {
+  const { document, getAtlasRegions, getContext, getRegionId, isVisible } = options;
   const drawer = element(document, 'details', '', 'profile-drawer multimodal-region-profile');
   drawer.id = 'multimodalRegionProfile';
   drawer.dataset.module = 'multimodal';
@@ -124,66 +265,6 @@ function mountRegionMaps(document, anchor, onOpenBrainMap) {
   drawer.append(summary, body);
   anchor.after(drawer);
 
-  function renderMetrics(metrics, english) {
-    const noData = english ? 'No valid regional values' : '此脑区暂无有效数据';
-    if (!metrics.length) {
-      meta.textContent = noData;
-      body.textContent = noData;
-      return;
-    }
-    const rank = entry => formatPercentile(entry.percentile, english);
-    meta.textContent = metrics.slice(0, 2)
-      .map(entry => `${metricLabel(entry, english)} ${rank(entry)}`).join(' · ');
-    const grid = element(document, 'div', '', 'region-metric-grid');
-    for (const entry of metrics) {
-      const isClickable = Boolean(onOpenBrainMap);
-      const tile = element(
-        document,
-        isClickable ? 'button' : 'div',
-        '',
-        isClickable ? 'region-metric-tile' : '',
-      );
-      if (isClickable) {
-        tile.type = 'button';
-        tile.onclick = () => onOpenBrainMap(entry.id);
-      }
-      const mapTitle = english ? entry.nameEn : entry.nameZh;
-      tile.title = isClickable
-        ? (english ? `${mapTitle} — Open in Brain Maps` : `${mapTitle} — 在「从脑图开始」查看全脑分布`)
-        : mapTitle;
-      const isClinical = entry.id.startsWith('enigma_');
-      const zText = entry.z === null ? '—' : entry.z.toFixed(2);
-      const signedD = `${entry.value >= 0 ? '+' : ''}${Number(entry.value).toFixed(3)}`;
-      const statLine = isClinical
-        ? `${rank(entry)} · d ${signedD}`
-        : `${rank(entry)} · ${english ? 'z' : '标准分 z'} ${zText}`;
-      const valueLine = isClinical
-        ? `Cohen's d (${entry.unit || 'd'})`
-        : `${entry.value} ${entry.unit || ''}`.trim();
-      const head = element(document, 'strong', metricLabel(entry, english));
-      if (isClickable) {
-        head.append(element(document, 'span', ' ↗', 'region-metric-arrow'));
-      }
-      tile.append(
-        head,
-        element(document, 'span', statLine),
-        element(document, 'small', valueLine),
-      );
-      grid.append(tile);
-    }
-    body.replaceChildren(grid);
-    let note = english
-      ? 'Percentiles and z-scores are computed across valid regions in this atlas.'
-      : '百分位与标准分 z 均仅计本图谱有效脑区；点击任一指标卡片可直达对应全脑脑图。';
-    if (metrics.some(entry => entry.id.startsWith('pet_'))) {
-      note += english ? ' PET shows the highest receptor percentile.' : 'PET 显示百分位最高的受体。';
-    }
-    if (metrics.some(entry => entry.id.startsWith('enigma_'))) {
-      note += english ? ' ENIGMA shows the largest |d|.' : 'ENIGMA 显示效应量绝对值最大的一项。';
-    }
-    body.append(element(document, 'p', note, 'control-note'));
-  }
-
   const cache = new Map();
   let revision = 0;
   let requestedHere = false;
@@ -195,9 +276,12 @@ function mountRegionMaps(document, anchor, onOpenBrainMap) {
     const request = ++revision;
     title.textContent = english ? 'Multimodal Profile' : '多模态脑区剖面';
     meta.textContent = english ? 'Receptors · Gradients' : '受体 · 梯度 · 代谢';
+    meta.title = '';
     body.replaceChildren();
     if (drawer.hidden) return;
-    const canLoad = () => request === revision && visible && drawer.open && !drawer.hidden;
+    const current = () => request === revision && visible && isVisible() && !drawer.hidden &&
+      getContext().atlasId === atlasId && getRegionId() === regionId;
+    const canLoad = () => current() && drawer.open;
     if (!cache.has(atlasId)) {
       if (!canLoad()) return;
       // A saved open drawer on an incoming deep link must not cause a first-load fetch.
@@ -205,6 +289,7 @@ function mountRegionMaps(document, anchor, onOpenBrainMap) {
         const load = element(document, 'button', english ? 'Load profile' : '加载剖面', 'quiet');
         load.type = 'button';
         load.onclick = () => {
+          if (!canLoad()) return;
           allowLoading();
           refresh({ atlasId, regionId, english, visible });
         };
@@ -213,11 +298,9 @@ function mountRegionMaps(document, anchor, onOpenBrainMap) {
       }
       body.textContent = english ? 'Loading…' : '正在加载…';
       try {
-        const catalog = await loadMapCatalog();
-        // Closing or switching atlases during the catalog request must not start a second fetch.
-        if (!canLoad()) return;
-        const atlas = await loadAtlasMaps(catalog, atlasId);
-        cache.set(atlasId, { catalog, atlas });
+        const assets = await loadProfileAssets(atlasId, canLoad);
+        if (!assets || !canLoad()) return;
+        cache.set(atlasId, assets);
       } catch {
         if (canLoad()) body.textContent = english
           ? 'Load failed. Reopen to retry.'
@@ -225,9 +308,13 @@ function mountRegionMaps(document, anchor, onOpenBrainMap) {
         return;
       }
     }
-    if (request !== revision) return;
-    const { catalog, atlas } = cache.get(atlasId);
-    renderMetrics(regionMetrics(catalog, atlas, regionId), english);
+    if (!current()) return;
+    const profile = buildRegionMultimodalProfile({
+      ...cache.get(atlasId), regionId, english, atlasRegions: getAtlasRegions(),
+    });
+    meta.textContent = profile.summary.metaShort;
+    meta.title = profile.summary.headline;
+    if (drawer.open) renderFingerprint(body, profile, options, english);
   }
   return { drawer, refresh, allowLoading };
 }
@@ -277,14 +364,29 @@ function mountManager(document, panel, onChange, onReset) {
   };
 }
 
-export function createRegionCardModules({ document, window, getContext, onOpenBrainMap }) {
+export function createRegionCardModules({
+  document,
+  window,
+  getContext,
+  getAtlasRegions = () => null,
+  onOpenFullProfile = null,
+  onOpenBrainMap = null,
+}) {
   const byId = id => document.getElementById(id);
   const card = byId('floatingCard');
   const panel = byId('profilePanel');
   const summary = byId('regionSummary');
   const tracts = byId('linkedTractsProfile');
   const crossAtlas = byId('crossAtlasProfile');
-  const maps = mountRegionMaps(document, tracts || crossAtlas, onOpenBrainMap);
+  const maps = mountRegionMaps(tracts || crossAtlas, {
+    document,
+    getContext,
+    getAtlasRegions,
+    getRegionId: () => summary.dataset.regionId,
+    isVisible: () => !card.hidden && preferences.enabled.multimodal,
+    onOpenBrainMap,
+    onOpenFullProfile,
+  });
   const mobile = window.matchMedia('(max-width: 760px)');
   let preferences = cardPreferences();
   try {

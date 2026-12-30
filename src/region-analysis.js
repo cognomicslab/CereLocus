@@ -1,4 +1,5 @@
 import { Color } from 'three';
+import { mountProfileDialog } from './region-profile-dialog.js';
 import { networkCoverageColor } from './mesh-style.js';
 import {
   NETWORK_SCHEMES,
@@ -90,6 +91,9 @@ export function createRegionAnalysisUI({
   getRegions,
   getLanguage,
   getSelected,
+  getAtlasRegions = () => null,
+  onOpenBrainMap = null,
+  supportsMultimodal = () => false,
   getActiveConcept = () => null,
   isProbeMode = () => false,
   onHighlight,
@@ -684,9 +688,17 @@ export function createRegionAnalysisUI({
     if (evidence && previousId === String(id)) evidence.open = Boolean(evidenceOpen);
   }
 
+  let mmDialogRevision = 0;
+
   function renderDetails(id = getSelected()) {
-    detail.replaceChildren(); if (id === null || id === undefined) return;
-    const model = modelFor(id), ref = reference(), analysis = model.analysis, alpha = alphaFor(model);
+    const revision = ++mmDialogRevision;
+    detail.replaceChildren();
+    if (id === null || id === undefined) return;
+    const context = getContext(id);
+    const model = getRegionAnalysis(context, functionalData, networkData);
+    const ref = reference();
+    const analysis = model.analysis;
+    const alpha = alphaFor(model);
     const summary = section(detail, en() ? 'Center Coordinate' : '中心坐标'); summary.append(make('p', '', `${centerCaption(model)}: ${coordinateText(model.center)}`));
     if (model.anatomyOnly) {
       renderWhiteMatterDetails(model);
@@ -740,6 +752,20 @@ export function createRegionAnalysisUI({
     if (model.network) networks.append(make('p', 'control-note', en()
       ? 'Computed on original label geometry and unaffected by display smoothing; values indicate spatial overlap, not membership probability.'
       : `${model.surface ? '按中间层（midthickness）参考表面的面积计算，中心也使用该参照；与当前显示表面的面积可能不同' : '按原始标签体积计算'}，不随显示平滑变化。网络比例表示空间覆盖，不是归属概率。`));
+    if (supportsMultimodal(context)) {
+      const isCurrent = () => revision === mmDialogRevision && byId('regionDialog')?.open &&
+        String(getSelected()) === String(id) && getContext(id)?.atlasId === context.atlasId;
+      void mountProfileDialog({
+        document,
+        parent: detail,
+        atlasId: context.atlasId,
+        regionId: id,
+        english: en(),
+        isCurrent,
+        getAtlasRegions,
+        onOpenBrainMap,
+      });
+    }
     const methods = make('details'); methods.append(make('summary', '', en() ? 'Sources & Scope' : '分析来源与适用范围'));
     const activeSchemeId = scheme();
     const schemeMeta = getNetworkSchemeMeta(activeSchemeId);
