@@ -24,7 +24,7 @@ test('SEO assets (robots.txt, sitemap.xml, og-preview.png, and index.html metada
   assert.deepEqual([...ogPng.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   assert.ok(ogPng.byteLength > 20 * 1024 && ogPng.byteLength < 1024 * 1024, `Unexpected OG image size: ${ogPng.byteLength}`);
 
-  const html = await readFile(resolve('templates/app.html'), 'utf8');
+  const html = await readFile(resolve('src/templates/app.html'), 'utf8');
   const docsHtml = await readFile(resolve('docs/index.html'), 'utf8');
   const pipelineHtml = await readFile(resolve('docs/pipeline.html'), 'utf8');
   assert.ok(pipelineHtml.includes('rel="canonical" href="https://cerelocus.pages.dev/pipeline"'));

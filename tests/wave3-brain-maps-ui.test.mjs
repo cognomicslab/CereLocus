@@ -26,8 +26,8 @@ const catalog = JSON.parse(
   readFileSync(resolve('public/brain-maps/catalog.json'), 'utf8'),
 );
 
-test('templates/app.html and docs/index.html expose strictly 3 dock entries under 100 KiB', async () => {
-  const templateHtml = await readFile(resolve('templates/app.html'), 'utf8');
+test('app template and built site expose exactly 3 dock entries under 100 KiB', async () => {
+  const templateHtml = await readFile(resolve('src/templates/app.html'), 'utf8');
   const docsHtml = await readFile(resolve('docs/index.html'), 'utf8');
 
   assert.ok(

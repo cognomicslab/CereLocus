@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
-import { assertSafe } from '../scripts/package-submission-source.mjs';
+import { assertSafe } from '../scripts/build/package-submission-source.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const read = path => readFileSync(resolve(root, path), 'utf8');
-const specText = read('scripts/verify-visual-spec.json');
+const specText = read('scripts/verify/verify-visual-spec.json');
 const spec = JSON.parse(specText);
 const pagePath = 'docs/verify.html';
 const offlinePath = 'docs/downloads/3D_brain-verification-report.html';
@@ -20,7 +20,7 @@ const volumes = [
   'schaefer200', 'desikan-killiany', 'destrieux2009', 'mouse-ccfv3', 'macaque-nmt2',
 ];
 const allAtlases = [...volumes.slice(0, 9), 'hcp1065-tracts', ...volumes.slice(9)];
-const repo = 'https://github.com/sonia1maslova/3D-brain/blob/main/';
+const repo = 'https://github.com/cognomicslab/CereLocus/blob/main/';
 const expectedAssets = volumes.flatMap(id => [
   id + '-3dbrain.webp', id + '-mricrogl-3d.webp', id + '-mricrogl-slices.webp',
 ]);
@@ -83,7 +83,7 @@ test('published repository links exist with exact filenames and Python function 
     ['739', 'desikan_killiany'], ['900', 'destrieux2009'],
   ]);
   const found = new Set();
-  assert.ok(links.includes(repo + 'scripts/sample-verify-rois.py'));
+  assert.ok(links.includes(repo + 'scripts/verify/sample-verify-rois.py'));
   assert.ok(links.includes(repo + 'public/demo/sources.md'));
   for (const url of links) {
     const [path, line] = url.slice(repo.length).split('#L');
@@ -94,7 +94,7 @@ test('published repository links exist with exact filenames and Python function 
     }
     assert.ok(statSync(directory).isFile(), path);
     if (!line) continue;
-    assert.equal(path, 'scripts/prepare-extra-atlases.py');
+    assert.equal(path, 'scripts/data/prepare-extra-atlases.py');
     const definition = read(path).split(/\r?\n/)[Number(line) - 1];
     assert.ok(definition.startsWith('def build_' + anchors.get(line) + '('), url);
     found.add(line);

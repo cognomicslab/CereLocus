@@ -3,7 +3,7 @@
     "seed": "3D_brain-verify-v2-2026",
     "method": "Randomized farthest point in foreground-normalized RAS, top 20%",
     "version": 2,
-    "script_url": "https://github.com/sonia1maslova/3D-brain/blob/main/scripts/sample-verify-rois.py"
+    "script_url": "https://github.com/cognomicslab/CereLocus/blob/main/scripts/verify/sample-verify-rois.py"
   },
   "provenance": [
     {
@@ -15,24 +15,24 @@
       "files": [
         {
           "path": "public/atlases/anatomical-mni152/cortex.nii.gz",
-          "repo_url": "https://github.com/sonia1maslova/3D-brain/blob/main/public/atlases/anatomical-mni152/cortex.nii.gz",
+          "repo_url": "https://github.com/cognomicslab/CereLocus/blob/main/public/atlases/anatomical-mni152/cortex.nii.gz",
           "sha256": "03ac66c4305da48ca8a29e3313b14d0ec5ce82a2b07d907d45f3b2628bd09b0f"
         },
         {
           "path": "public/atlases/anatomical-mni152/subcortex.nii.gz",
-          "repo_url": "https://github.com/sonia1maslova/3D-brain/blob/main/public/atlases/anatomical-mni152/subcortex.nii.gz",
+          "repo_url": "https://github.com/cognomicslab/CereLocus/blob/main/public/atlases/anatomical-mni152/subcortex.nii.gz",
           "sha256": "0948b4dbbd24302337e659fffe16bb98ce419865759bebb89fc5790aa91f0a00"
         },
         {
           "path": "public/atlases/anatomical-mni152/cerebellum.nii.gz",
-          "repo_url": "https://github.com/sonia1maslova/3D-brain/blob/main/public/atlases/anatomical-mni152/cerebellum.nii.gz",
+          "repo_url": "https://github.com/cognomicslab/CereLocus/blob/main/public/atlases/anatomical-mni152/cerebellum.nii.gz",
           "sha256": "d3680660df03366edc7e1552d5717240c27204b3551656ae7a6b7dc744644394"
         }
       ],
       "script_urls": [
-        "https://github.com/sonia1maslova/3D-brain/blob/main/public/atlases/anatomical-mni152/SOURCES.md",
-        "https://github.com/sonia1maslova/3D-brain/blob/main/public/atlases/anatomical-mni152/mask-validation.json",
-        "https://github.com/sonia1maslova/3D-brain/blob/main/scripts/verify-all-atlases.py"
+        "https://github.com/cognomicslab/CereLocus/blob/main/public/atlases/anatomical-mni152/SOURCES.md",
+        "https://github.com/cognomicslab/CereLocus/blob/main/public/atlases/anatomical-mni152/mask-validation.json",
+        "https://github.com/cognomicslab/CereLocus/blob/main/scripts/verify/verify-all-atlases.py"
       ]
     },
     {
@@ -44,12 +44,12 @@
       "files": [
         {
           "path": "public/atlases/aal3/aal3.nii.gz",
-          "repo_url": "https://github.com/sonia1maslova/3D-brain/blob/main/public/atlases/aal3/aal3.nii.gz",
+          "repo_url": "https://github.com/cognomicslab/CereLocus/blob/main/public/atlases/aal3/aal3.nii.gz",
           "sha256": "3c2b15478a19d954f876639255259cde3bfb652f946ea3745c812ae1ea399faa"
         }
       ],
       "script_urls": [
-        "https://github.com/sonia1maslova/3D-brain/blob/main/scripts/prepare-extra-atlases.py#L307"
+        "https://github.com/cognomicslab/CereLocus/blob/main/scripts/data/prepare-extra-atlases.py#L307"
       ]
     },
     {
@@ -61,12 +61,12 @@
       "files": [
         {
           "path": "public/atlases/brainnetome246/brainnetome246.nii.gz",
-          "repo_url": "https://github.com/sonia1maslova/3D-brain/blob/main/public/atlases/brainnetome246/brainnetome246.nii.gz",
+          "repo_url": "https://github.com/cognomicslab/CereLocus/blob/main/public/atlases/brainnetome246/brainnetome246.nii.gz",
           "sha256": "dd7ed6992d456a08500c1d0b355996cfcf50a714e0bb37d06bdaea4be68fb0e3"
         }
       ],
       "script_urls": [
-        "https://github.com/sonia1maslova/3D-brain/blob/main/scripts/prepare-extra-atlases.py#L482"
+        "https://github.com/cognomicslab/CereLocus/blob/main/scripts/data/prepare-extra-atlases.py#L482"
       ]
     },
     {
@@ -78,13 +78,13 @@
       "files": [
         {
           "path": "public/atlases/glasser360/glasser360.nii.gz",
-          "repo_url": "https://github.com/sonia1maslova/3D-brain/blob/main/public/atlases/glasser360/glasser360.nii.gz",
+          "repo_url": "https://github.com/cognomicslab/CereLocus/blob/main/public/atlases/glasser360/glasser360.nii.gz",
           "sha256": "a880a0d28222a60dc8bf7fc8fbe644ced1b123d670b050f6afa8dd4d968cb240"
         }
       ],
       "script_urls": [
-        "https://github.com/sonia1maslova/3D-brain/blob/main/scripts/prepare-glasser360.py",
-        "https://github.com/sonia1maslova/3D-brain/blob/main/scripts/atlas_data_io.py"
+        "https://github.com/cognomicslab/CereLocus/blob/main/scripts/data/prepare-glasser360.py",
+        "https://github.com/cognomicslab/CereLocus/blob/main/scripts/data/atlas_data_io.py"
       ]
     },
     {
@@ -96,13 +96,13 @@
       "files": [
         {
           "path": "public/atlases/brodmann/brodmann.nii.gz",
-          "repo_url": "https://github.com/sonia1maslova/3D-brain/blob/main/public/atlases/brodmann/brodmann.nii.gz",
+          "repo_url": "https://github.com/cognomicslab/CereLocus/blob/main/public/atlases/brodmann/brodmann.nii.gz",
           "sha256": "4b33ee2579f705f0c5397c89b4a7488a210797acff004ecce2c9cbc62134dabf"
         }
       ],
       "script_urls": [
-        "https://github.com/sonia1maslova/3D-brain/blob/main/scripts/prepare-brodmann.py",
-        "https://github.com/sonia1maslova/3D-brain/blob/main/scripts/atlas_data_io.py"
+        "https://github.com/cognomicslab/CereLocus/blob/main/scripts/data/prepare-brodmann.py",
+        "https://github.com/cognomicslab/CereLocus/blob/main/scripts/data/atlas_data_io.py"
       ]
     },
     {
@@ -114,12 +114,12 @@
       "files": [
         {
           "path": "public/demo/Schaefer100_2mm.nii.gz",
-          "repo_url": "https://github.com/sonia1maslova/3D-brain/blob/main/public/demo/Schaefer100_2mm.nii.gz",
+          "repo_url": "https://github.com/cognomicslab/CereLocus/blob/main/public/demo/Schaefer100_2mm.nii.gz",
           "sha256": "101cb2e643531826e5d52d35751f3cf7134c394b08b8ce0affa259a224350f67"
         }
       ],
       "script_urls": [
-        "https://github.com/sonia1maslova/3D-brain/blob/main/public/demo/sources.md"
+        "https://github.com/cognomicslab/CereLocus/blob/main/public/demo/sources.md"
       ]
     },
     {
@@ -131,12 +131,12 @@
       "files": [
         {
           "path": "public/atlases/schaefer200/schaefer200.nii.gz",
-          "repo_url": "https://github.com/sonia1maslova/3D-brain/blob/main/public/atlases/schaefer200/schaefer200.nii.gz",
+          "repo_url": "https://github.com/cognomicslab/CereLocus/blob/main/public/atlases/schaefer200/schaefer200.nii.gz",
           "sha256": "474accdd951ecf80624cd445a1cb07a3caf93bb581bf55588da6f6e63189f2e7"
         }
       ],
       "script_urls": [
-        "https://github.com/sonia1maslova/3D-brain/blob/main/scripts/prepare-extra-atlases.py#L618"
+        "https://github.com/cognomicslab/CereLocus/blob/main/scripts/data/prepare-extra-atlases.py#L618"
       ]
     },
     {
@@ -148,12 +148,12 @@
       "files": [
         {
           "path": "public/atlases/desikan-killiany/desikan-killiany.nii.gz",
-          "repo_url": "https://github.com/sonia1maslova/3D-brain/blob/main/public/atlases/desikan-killiany/desikan-killiany.nii.gz",
+          "repo_url": "https://github.com/cognomicslab/CereLocus/blob/main/public/atlases/desikan-killiany/desikan-killiany.nii.gz",
           "sha256": "b65be89366b80f0595839266c3021bb8581e4bff2f4c33d6324c397f78bf6853"
         }
       ],
       "script_urls": [
-        "https://github.com/sonia1maslova/3D-brain/blob/main/scripts/prepare-extra-atlases.py#L739"
+        "https://github.com/cognomicslab/CereLocus/blob/main/scripts/data/prepare-extra-atlases.py#L739"
       ]
     },
     {
@@ -165,12 +165,12 @@
       "files": [
         {
           "path": "public/atlases/destrieux2009/destrieux2009.nii.gz",
-          "repo_url": "https://github.com/sonia1maslova/3D-brain/blob/main/public/atlases/destrieux2009/destrieux2009.nii.gz",
+          "repo_url": "https://github.com/cognomicslab/CereLocus/blob/main/public/atlases/destrieux2009/destrieux2009.nii.gz",
           "sha256": "521e92addfc41493cd3eb884c7624be92b2dd48ef4ac2ed4b2f22c7e5a8a44fc"
         }
       ],
       "script_urls": [
-        "https://github.com/sonia1maslova/3D-brain/blob/main/scripts/prepare-extra-atlases.py#L900"
+        "https://github.com/cognomicslab/CereLocus/blob/main/scripts/data/prepare-extra-atlases.py#L900"
       ]
     },
     {
@@ -182,13 +182,13 @@
       "files": [
         {
           "path": "public/atlases/hcp1065-tracts/tracts.bin.gz",
-          "repo_url": "https://github.com/sonia1maslova/3D-brain/blob/main/public/atlases/hcp1065-tracts/tracts.bin.gz",
+          "repo_url": "https://github.com/cognomicslab/CereLocus/blob/main/public/atlases/hcp1065-tracts/tracts.bin.gz",
           "sha256": "b1106b8f1a1659fb940d90bea8b437dff29a8bea5e22119f025bc01d65426f2e"
         }
       ],
       "script_urls": [
-        "https://github.com/sonia1maslova/3D-brain/blob/main/scripts/prepare-hcp1065-tracts.py",
-        "https://github.com/sonia1maslova/3D-brain/blob/main/scripts/atlas_data_io.py"
+        "https://github.com/cognomicslab/CereLocus/blob/main/scripts/data/prepare-hcp1065-tracts.py",
+        "https://github.com/cognomicslab/CereLocus/blob/main/scripts/data/atlas_data_io.py"
       ]
     },
     {
@@ -200,12 +200,12 @@
       "files": [
         {
           "path": "public/atlases/mouse-ccfv3/atlas.nii.gz",
-          "repo_url": "https://github.com/sonia1maslova/3D-brain/blob/main/public/atlases/mouse-ccfv3/atlas.nii.gz",
+          "repo_url": "https://github.com/cognomicslab/CereLocus/blob/main/public/atlases/mouse-ccfv3/atlas.nii.gz",
           "sha256": "c7a5cc3f0fa32a6a3fd49c61ddb7b52fb40f88269f4aeee48b081e8c3a186e48"
         }
       ],
       "script_urls": [
-        "https://github.com/sonia1maslova/3D-brain/blob/main/scripts/prepare-mouse-ccfv3.py"
+        "https://github.com/cognomicslab/CereLocus/blob/main/scripts/data/prepare-mouse-ccfv3.py"
       ]
     },
     {
@@ -217,12 +217,12 @@
       "files": [
         {
           "path": "public/atlases/macaque-nmt2/atlas.nii.gz",
-          "repo_url": "https://github.com/sonia1maslova/3D-brain/blob/main/public/atlases/macaque-nmt2/atlas.nii.gz",
+          "repo_url": "https://github.com/cognomicslab/CereLocus/blob/main/public/atlases/macaque-nmt2/atlas.nii.gz",
           "sha256": "c8fb81af143131baa17d69a6d593cb8e3758283711fe348e2b9af0c9610ad2b2"
         }
       ],
       "script_urls": [
-        "https://github.com/sonia1maslova/3D-brain/blob/main/scripts/prepare-macaque-nmt2.py"
+        "https://github.com/cognomicslab/CereLocus/blob/main/scripts/data/prepare-macaque-nmt2.py"
       ]
     }
   ],

@@ -139,7 +139,7 @@ test('stage axis toggles accept repeat clicks while the active display mode igno
 });
 
 test('each dock button has one inline status chip and no extra inputs or buttons', async () => {
-  const template = await readFile(new URL('../templates/app.html', import.meta.url), 'utf8');
+  const template = await readFile(new URL('../src/templates/app.html', import.meta.url), 'utf8');
   const dock = template.match(/<nav id="lensDock"[\s\S]*?<\/nav>/)[0];
   assert.equal(dock.match(/<button\b/g).length, 3);
   assert.doesNotMatch(dock, /<input|<select/);

@@ -211,7 +211,7 @@ test('manual content only references stable human brain features', () => {
     DISPLAY_CONTROLS,
     DISPLAY_PRESETS,
   ]);
-  const template = read('templates/manual.html').toString();
+  const template = read('src/templates/manual.html').toString();
   assert.match(template, /data-theme="porcelain" data-surface="manual"/);
   const manual = [
     template,

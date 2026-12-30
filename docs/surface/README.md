@@ -60,7 +60,7 @@ FreeSurfer `.annot`中的`Background+FreeSurfer_Defined_Medial_Wall`明确转为
 在`source`目录执行：
 
 ```powershell
-python scripts/prepare-surface-assets.py
+python scripts/data/prepare-surface-assets.py
 ```
 
 需要Python和numpy。脚本按固定URL下载，检查GIfTI/FreeSurfer数据长度、有限坐标、索引范围、预期顶点数，以及不同形态的三角形索引一致性。

@@ -1119,7 +1119,7 @@ test('prompt clears the compass and mobile sheets', { skip: !browserPath }, asyn
   const browser = await chromium.launch({ executablePath: browserPath, headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ reducedMotion: 'reduce' });
-  const template = await readFile('templates/app.html', 'utf8');
+  const template = await readFile('src/templates/app.html', 'utf8');
   const bar = template.match(/<aside id="subscribePromptBar"[\s\S]*?<\/aside>/)[0];
   await page.setContent(
     '<div class="spatial-app">' +
@@ -1161,7 +1161,7 @@ async function openPromptPage(t, options = {}) {
   const browser = await chromium.launch({ executablePath: browserPath, headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ reducedMotion: 'reduce', hasTouch: true, ...options });
-  const template = await readFile('templates/app.html', 'utf8');
+  const template = await readFile('src/templates/app.html', 'utf8');
   const bar = template.match(/<aside id="subscribePromptBar"[\s\S]*?<\/aside>/)[0];
   const downloads = template.match(/<div id="downloadsMenu"[\s\S]*?\n<\/div>/)[0];
   const help = template.match(/<dialog id="helpDialog"[\s\S]*?<\/dialog>/)[0];
@@ -1495,7 +1495,7 @@ test('direct card clears the HUD and accepts taps in both languages with and wit
 });
 
 test('export CLI enforces HTTPS and follows local cursors without proxy routing', async t => {
-  const script = await readFile('scripts/export-subscribers.mjs', 'utf8');
+  const script = await readFile('scripts/build/export-subscribers.mjs', 'utf8');
   const exportUrl = 'https://cerelocus.pages.dev/api/subscribe?export=csv';
   assert.ok(script.includes(`const defaultUrl = '${exportUrl}'`));
   const directory = await mkdtemp(join(tmpdir(), 'mail-export-'));
@@ -1526,7 +1526,7 @@ test('export CLI enforces HTTPS and follows local cursors without proxy routing'
     NODE_USE_ENV_PROXY: '1',
   };
   const run = (url, ...flags) => promisify(execFile)(process.execPath, [
-    'scripts/export-subscribers.mjs', '--url', url, '--out', output, ...flags,
+    'scripts/build/export-subscribers.mjs', '--url', url, '--out', output, ...flags,
   ], { env, timeout: 10000 });
   const allow = '--allow-insecure-local';
   for (const url of [localUrl, 'http://127.0.0.1', 'http://[::1]']) {

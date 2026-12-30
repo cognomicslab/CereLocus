@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_by": "scripts/build-reference-maps.py",
+  "generated_by": "scripts/data/build-reference-maps.py",
   "categories": [
     {
       "id": "receptors",

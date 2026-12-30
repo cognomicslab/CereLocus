@@ -127,7 +127,7 @@ test('NAT at or below reference cannot become a high or low highlight', () => {
 });
 
 test('DAT and VAChT scaled units match the source specification', () => {
-  const source = readFileSync('scripts/build-reference-maps.py', 'utf8');
+  const source = readFileSync('scripts/data/build-reference-maps.py', 'utf8');
   for (const id of ['pet_dat', 'pet_vacht']) {
     const item = catalog.maps.find(entry => entry.id === id);
     assert.equal(item.unit, 'SUVr (scaled a.u.)');

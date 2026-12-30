@@ -12,7 +12,7 @@ The published NeuroQuery 1.0.4 vectorizer applies the model's phrase mapping, do
 
 ## Build and licensing
 
-Run `python scripts/prepare-glasser360.py` and `python scripts/build-nomenclature.py` from the project root. The Glasser build needs SimpleITK, NumPy, SciPy, pandas, curl and the project's Node dependencies. The nomenclature build needs NumPy, SciPy, pandas, scikit-learn, regex, lxml and curl. The build pins source downloads and keeps raw files in the ignored cache. Model weights and ontology source files are only needed at build time.
+Run `python scripts/data/prepare-glasser360.py` and `python scripts/data/build-nomenclature.py` from the project root. The Glasser build needs SimpleITK, NumPy, SciPy, pandas, curl and the project's Node dependencies. The nomenclature build needs NumPy, SciPy, pandas, scikit-learn, regex, lxml and curl. The build pins source downloads and keeps raw files in the ignored cache. Model weights and ontology source files are only needed at build time.
 
 Atlas-specific acknowledgements and licenses are in the respective directories for anatomical-mni152, aal3, brainnetome246, glasser360, schaefer200, desikan-killiany and destrieux2009. Schaefer100 uses the CBIG atlas and license distributed with the built-in demo. The combined third-party notices accompany the application.
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assertSafe, shouldInclude } from '../scripts/package-submission-source.mjs';
+import { assertSafe, shouldInclude } from '../scripts/build/package-submission-source.mjs';
 
 test('submission keeps subscriber module source while blocking exported subscriber data files', () => {
   assert.equal(shouldInclude('lib/subscribers.js'), true);
@@ -14,7 +14,8 @@ test('submission keeps source files and only the static docs inputs', () => {
   for (const path of [
     'src/main.js', 'public/atlas.json', 'docs/downloads/plugin.xpi', 'docs/verify.html',
     'docs/verify-assets/shot.webp', 'assets/screenshots/main.png', '.github/workflows/test.yml',
-    '3D_brain-用户手册.md', 'package-lock.json', 'templates/app.html',
+    'guides/USER_GUIDE.md', 'guides/USER_GUIDE.zh-CN.md',
+    'package-lock.json', 'src/templates/app.html',
   ]) {
     assert.equal(shouldInclude(path), true, path);
   }
@@ -22,7 +23,7 @@ test('submission keeps source files and only the static docs inputs', () => {
     'node_modules/a.js', '.git/config', '.cache/file', 'dist/index.html', 'submission/draft',
     '.env', 'subscribers-2026.csv', 'docs/atlases/file', 'docs/index.html', 'index.html',
     'src/.env.local', 'lib/subscribers.json', 'src\\node_modules\\file', 'src/../file',
-    'assets/data.zip', 'tests/run.log', 'public/.DS_Store', 'scripts/__pycache__/a.pyc',
+    'assets/data.zip', 'tests/run.log', 'public/.DS_Store', 'scripts/data/__pycache__/a.pyc',
     'public/.git/config', 'src/dist/test.js', 'docs/downloads/test-results/sample',
   ]) {
     assert.equal(shouldInclude(path), false, path);
