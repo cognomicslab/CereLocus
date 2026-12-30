@@ -7,7 +7,7 @@ import { buildShareUrl, parseDeepLink } from '../src/deep-link.js';
 import { createRegionAnalysisUI } from '../src/region-analysis.js';
 import { buildRegionMultimodalProfile, formatSigFigs } from '../src/region-profile-metrics.js';
 import {
-  atlasLabels, createElement, find, findAll, readAsset, serveProfiles, settle,
+  atlasLabels, createElement, createElementNS, find, findAll, readAsset, serveProfiles, settle,
 } from './region-profile-fixtures.mjs';
 
 const dk = 'desikan-killiany';
@@ -30,6 +30,7 @@ function mountAnalysis() {
   const ui = createRegionAnalysisUI({
     document: {
       createElement,
+      createElementNS,
       createTextNode: text => text,
       getElementById: id => elements[id],
     },
@@ -77,8 +78,10 @@ test('dialog defers requests while closed and drops stale catalog and parcel res
   assert.equal(find(old, 'mm-dialog-header'), undefined);
   assert.match(profile().textContent, /小脑/);
   assert.equal(findAll(profile(), 'mm-dialog-reference').length, 10);
-  assert.equal(findAll(profile(), 'is-hatched').filter(node =>
-    node.parent.className.includes('mm-dialog-pet')).length, 10);
+  const caveats = findAll(profile(), 'is-caveat');
+  assert.equal(caveats.length, 10);
+  assert.ok(caveats.every(row => find(row, 'mm-kde-spark').className.includes('is-md')));
+  assert.ok(requests.includes('./multimodal/genes-profile/aal3.json'));
   assert.equal(findAll(profile(), 'mm-dialog-disorder').length, 0);
   assert.match(profile().textContent, /Desikan–Killiany 68/);
   assert.ok(requests.every(url => url.endsWith('.json') && !url.includes('genes-index')));
@@ -115,7 +118,20 @@ test('DK dialog shows ranked PET, cortical tracks, MEG, metabolism, AHBA and cli
     assert.deepEqual(ranks, [...ranks].sort((left, right) => right - left));
     assert.equal(rows('doi').length, 20);
     assert.ok(rows('doi').every(link => link.href.startsWith('https://doi.org/10.')));
-    assert.equal(findAll(section, 'mm-stem').length, 20);
+    assert.equal(targets.filter(row => find(row, 'mm-kde-stem')).length, 20);
+    for (const kind of ['pet', 'hierarchy', 'meg', 'metabolism', 'set', 'marker']) {
+      assert.ok(rows(kind).length);
+      for (const row of rows(kind)) {
+        const svg = find(row, 'mm-kde-spark');
+        assert.equal(svg.namespaceURI, 'http://www.w3.org/2000/svg');
+        assert.equal(svg.viewBox, '0 0 156 34');
+        const paths = svg.children.filter(child => child.tagName === 'path');
+        assert.deepEqual(paths.map(path => path.className), ['mm-kde-area', 'mm-kde-line']);
+        assert.equal(paths[1].fill, 'none');
+        assert.equal(findAll(svg, 'mm-kde-point').length, 1);
+        assert.equal(findAll(svg, 'mm-kde-rug').length, 0);
+      }
+    }
     const source = buildRegionMultimodalProfile({
       atlas: readAsset('maps/' + dk),
       catalog: readAsset('reference-maps-catalog'),
@@ -123,10 +139,16 @@ test('DK dialog shows ranked PET, cortical tracks, MEG, metabolism, AHBA and cli
       geneProfile: readAsset('genes-profile/' + dk),
       regionId: 5,
     });
-    assert.equal(rows('band').length, 7);
+    assert.equal(rows('meg').length, 7);
     const delta = source.meg.bands[0];
-    assert.ok(rows('band')[0].textContent.includes(formatSigFigs(delta.value)));
-    assert.equal(find(rows('band')[0], 'mm-bar').style.height, delta.percentile + '%');
+    assert.ok(rows('meg')[0].textContent.includes(formatSigFigs(delta.value)));
+    const rank = find(rows('meg')[0], 'mm-dialog-rank');
+    assert.equal(rank.textContent, 'P' + Math.round(delta.percentile));
+    assert.equal(find(section, 'mm-bar'), undefined);
+    source.genetics.markerGenes.forEach((item, index) => {
+      assert.ok(rows('marker')[index].textContent.includes(item.value.toFixed(3)));
+      assert.ok(rows('marker')[index].textContent.includes(item.tagZh));
+    });
     assert.equal(rows('metabolism').length, 4);
     assert.match(section.textContent, /Δz = .*非实测糖酵解率/);
     assert.equal(rows('marker').length, 12);
@@ -158,13 +180,26 @@ test('DK dialog shows ranked PET, cortical tracks, MEG, metabolism, AHBA and cli
     assert.deepEqual(maps, [
       targets[0].dataset.mapId, 'ahba:DRD2', 'ahba:set_dopamine', 'enigma_scz:ct',
     ]);
+    const ignored = { closest: selector => selector.includes('button') };
+    targets[0].onclick({ target: ignored });
+    targets[0].onclick({ target: { closest: selector => selector.includes('a') } });
+    assert.equal(maps.length, 4);
+    for (const kind of ['pet', 'hierarchy', 'meg', 'metabolism', 'set', 'marker', 'disorder']) {
+      const row = rows(kind)[0];
+      row.onclick({ target: row });
+      assert.equal(maps.at(-1), row.dataset.mapId);
+    }
     const right = await select(42);
+    const physical = ['pet', 'hierarchy', 'meg', 'metabolism']
+      .flatMap(kind => findAll(right, 'mm-dialog-' + kind));
+    assert.equal(physical.length, 40);
+    assert.ok(physical.every(row => find(row, 'mm-dialog-value').textContent !== '—'));
     assert.equal(findAll(right, 'mm-dialog-hierarchy').length, 9);
     assert.match(right.textContent, /右半球 34 个皮层区/);
     state.language = 'en';
     ui.languageChanged();
     await settle();
-    assert.match(profile().textContent, /Multimodal Brain Profile/);
+    assert.match(profile().textContent, /Multimodal Region Profile/);
     assert.match(profile().textContent, /Each Map ↗ opens a whole-brain reference map/);
     const zero = await select(29);
     assert.match(zero.textContent, /p 0 \(source zero; precision unspecified\)/);
@@ -177,6 +212,11 @@ test('SV forest avoids ranks, reports missing sample sizes and mirrored pairs', 
   const section = await select(35);
   const disorders = findAll(section, 'mm-dialog-disorder');
   assert.equal(disorders.length, 9);
+  assert.equal(findAll(section, 'mm-dialog-forest').length, 9);
+  assert.equal(findAll(find(section, 'mm-dialog-pet'), 'mm-kde-rug').length, 14);
+  assert.equal(findAll(find(section, 'mm-dialog-metabolism'), 'mm-kde-point').length, 0);
+  assert.equal(find(section, 'mm-dialog-metabolism').children[1].children[0]['stroke-dasharray'],
+    '3 3');
   assert.match(disorders[0].textContent, /体积缩小 −0\.30.*N 对照 \/ 患者 — \/ —/);
   assert.ok(disorders.every(row => !find(row, 'mm-dialog-rank')));
   assert.match(section.textContent, /左右同值，不作侧化解释/);
@@ -184,7 +224,7 @@ test('SV forest avoids ranks, reports missing sample sizes and mirrored pairs', 
   assert.match(disorders[0].textContent, /p 0\.514 \(未校正\) · FDR 未报告/);
   assert.equal(disorders.filter(row => row.textContent.includes('FDR 未报告')).length, 5);
   assert.match(section.textContent, /Neurosynth/);
-  assert.equal(findAll(section, 'mm-dialog-band').length, 0);
+  assert.equal(findAll(section, 'mm-dialog-meg').length, 0);
   const brainstem = await select(83);
   assert.match(brainstem.textContent, /仅原生覆盖/);
   assert.equal(findAll(brainstem, 'mm-dialog-disorder').length, 0);

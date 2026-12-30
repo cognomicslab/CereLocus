@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  atlasLabels, createElement, find, findAll, readAsset, serveProfiles, settle,
+  atlasLabels, createElement, createElementNS, find, findAll, readAsset, serveProfiles, settle,
 } from './region-profile-fixtures.mjs';
 import test from 'node:test';
 import {
@@ -11,8 +11,13 @@ import {
   drawerOpen,
   regionMetric,
   regionMetrics,
+  signalTone,
   supportsRegionMaps,
 } from '../src/region-card-modules.js';
+
+import { peekProfileAssets } from '../src/multimodal-data.js';
+import { cachedKdeCount } from '../src/region-profile-metrics.js';
+import { loadCoreProfileAssets, loadProfileAssets } from '../src/region-profile-view.js';
 
 const catalog = readAsset('reference-maps-catalog');
 
@@ -120,7 +125,7 @@ function mountTestCard(saved, atlasId = 'aal3', regionId = 95, options = {}) {
   panel.querySelectorAll = () => [elements.multimodalRegionProfile];
   const storage = new Map([['3d-brain-card-modules-v2', JSON.stringify(saved)]]);
   createRegionCardModules({
-    document: { createElement, getElementById: id => elements[id] },
+    document: { createElement, createElementNS, getElementById: id => elements[id] },
     window: {
       localStorage: {
         getItem: key => storage.get(key),
@@ -164,123 +169,272 @@ test('disabled modules never fetch, even with a saved open flag', async t => {
   assert.deepEqual(requests, []);
 });
 
-test('restore waits for intent and closing during catalog load defers both assets', async t => {
-  let deliverCatalog;
-  const pendingCatalog = new Promise(resolve => {
-    deliverCatalog = resolve;
-  });
-  const requests = serveProfiles(t, url => url.endsWith('catalog.json') ? pendingCatalog : null);
-  const { drawer, toggle, storage } = mountTestCard({
-    enabled: { multimodal: true },
-    open: { multimodal: true },
-  });
-  toggle(true); // Native toggle dispatched by restoring the saved state.
+const enabled = { enabled: { multimodal: true } };
+const savedOpen = { ...enabled, open: { multimodal: true } };
+const dk = 'desikan-killiany';
+const tabs = body => findAll(body, 'mm-tab');
+const tab = (body, id) => tabs(body).find(control => control.dataset.tab === id);
+const rows = body => findAll(body, 'mm-kde-row');
+const active = body => tabs(body).find(control => control['aria-selected'] === 'true').dataset.tab;
+const meta = drawer => find(drawer, 'profile-drawer-meta');
+const more = body => find(body, 'mm-btn-more').onclick();
+const sort = body => find(body, 'mm-kde-sort').onclick();
+
+test('cold folded counts follow tissue, hemisphere, DK and language without requests', async t => {
+  const requests = serveProfiles(t);
+  const { drawer, select, body } = mountTestCard(enabled, dk, 1);
+  assert.equal(meta(drawer).textContent, '6 维 · 73 项');
+  select(dk, 42);
+  assert.equal(meta(drawer).textContent, '6 维 · 75 项');
+  select(dk, 35, true);
+  assert.equal(meta(drawer).textContent, '4 facets · 56 metrics');
+  assert.match(drawer.textContent, /Multimodal Region Profile/);
+  select(dk, 83);
+  assert.equal(meta(drawer).textContent, '3 维 · 47 项');
+  select('anatomical-mni152', 1);
+  assert.equal(meta(drawer).textContent, '5 维 · 64 项');
+  assert.doesNotMatch(drawer.textContent, /S–A|↓DAT|受体|梯度|γ/);
+  assert.equal(body.children.length, 0);
+  await settle();
   assert.deepEqual(requests, []);
-  const body = drawer.children[1];
+});
+
+test('saved open waits for intent and closing during catalog load defers both assets', async t => {
+  const gate = Promise.withResolvers();
+  const requests = serveProfiles(t, url => url.endsWith('catalog.json') ? gate.promise : null);
+  const { drawer, toggle, storage, body } = mountTestCard(savedOpen);
+  toggle(true);
+  assert.deepEqual(requests, []);
   assert.equal(body.children[0].textContent, '加载剖面');
+  assert.equal(meta(drawer).textContent, '');
   body.children[0].onclick();
   toggle(false);
-  deliverCatalog();
+  gate.resolve();
   await settle();
   assert.deepEqual(requests, ['./multimodal/reference-maps-catalog.json']);
   assert.equal(JSON.parse(storage.get('3d-brain-card-modules-v2')).open.multimodal, false);
   toggle(true);
   await settle();
-  assert.deepEqual(requests.slice(1), [
+  assert.deepEqual(requests, [
+    './multimodal/reference-maps-catalog.json',
     './multimodal/maps/aal3.json',
-    './multimodal/genes-profile/aal3.json',
   ]);
-  const pet = find(body, 'mm-fp-pet');
-  assert.equal(findAll(pet, 'mm-fp-cell').length, 20);
-  assert.equal(findAll(pet, 'is-hatched').length, 10);
-  for (const cell of findAll(pet, 'is-hatched')) {
-    assert.match(cell.title, /小脑参照区/);
-    const name = cell.title.split(' · ')[0];
-    assert.ok(!find(pet, 'mm-fp-readout').textContent.includes(name));
-  }
-  assert.equal(find(body, 'mm-fp-clinical'), undefined);
-  assert.match(find(body, 'mm-fp-footnote').textContent, /斜线 PET.*仅原生支持 DK/);
-  assert.deepEqual(body.children.filter(child => child.tagName === 'button'),
-    [find(body, 'mm-fp-open-dialog')]);
+  assert.equal(meta(drawer).textContent, '');
+  assert.equal(meta(drawer).title, '');
+  assert.equal(active(body), 'transmitters');
+  assert.deepEqual(tabs(body).map(item => item.textContent.trim()), ['递质', '代谢', '遗传']);
+  assert.match(body.textContent, /部分 PET 示踪剂以小脑为参照区/);
+  assert.equal(find(tab(body, 'genetics'), 'mm-tab-dot'), undefined);
+  const { atlas } = peekProfileAssets('aal3');
+  assert.equal(cachedKdeCount(atlas), 4);
+  assert.equal(rows(body).length, 4);
+  assert.equal(find(body, 'mm-btn-more').textContent, '再看 5 项（4 / 20）▾');
+  const first = rows(body)[0];
+  more(body);
+  assert.equal(rows(body)[0], first);
+  assert.equal(cachedKdeCount(atlas), 9);
+  assert.equal(rows(body).length, 9);
+  assert.equal(find(body, 'mm-kde-pool').textContent, '26 个小脑区 · 9 / 20');
+  assert.equal(find(body, 'mm-btn-full').textContent, '完整 ↗');
+  assert.equal(find(body, 'mm-btn-fold').textContent, '收起 ▴');
+  more(body);
+  more(body);
+  assert.equal(find(body, 'mm-btn-more').textContent, '查看其余 1 项 ▾');
+  more(body);
+  assert.equal(rows(body).length, 20);
+  assert.equal(find(body, 'mm-btn-more'), undefined);
+  assert.equal(findAll(body, 'is-caveat').filter(row => row.title.includes('小脑参照区')).length, 10);
+  sort(body);
+  assert.equal(find(body, 'mm-kde-sort').textContent, '按最突出 ▾');
+  const caveats = rows(body).map(row => Number(row.className.includes('is-caveat')));
+  assert.deepEqual(caveats, [...caveats].sort());
+  assert.ok(caveats.slice(0, 4).every(value => !value));
+  find(body, 'mm-btn-fold').onclick();
+  assert.equal(rows(body).length, 4);
   toggle(false);
+  assert.equal(meta(drawer).textContent, '3 维 · 47 项');
   toggle(true);
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 2);
 });
 
-const savedOpen = { enabled: { multimodal: true }, open: { multimodal: true } };
-const dk = 'desikan-killiany';
-
-test('a late DK load cannot overwrite AAL, another region, or a language revision', async t => {
+test('stale atlas results never overwrite new regions, language or active tabs', async t => {
   const gate = Promise.withResolvers();
   const requests = serveProfiles(t, url => url.includes(dk) ? gate.promise : null);
   const { body, select, drawer, opens } = mountTestCard(savedOpen, dk, 35);
   body.children[0].onclick();
   await settle();
-  assert.ok(requests.some(url => url.endsWith('genes-profile/' + dk + '.json')));
+  assert.ok(requests.some(url => url.endsWith('maps/' + dk + '.json')));
   select('aal3', 95);
   await settle();
-  const summary = find(body, 'mm-fp-summary');
+  const first = rows(body)[0];
   gate.resolve();
   await settle();
-  assert.equal(find(body, 'mm-fp-summary'), summary);
+  assert.equal(rows(body)[0], first);
   assert.match(body.textContent, /小脑/);
-
   select(dk, 35);
   select(dk, 1, true);
   select(dk, 1);
   await settle();
-  assert.equal(findAll(body, 'mm-fp-row').length, 6);
-  const count = (name, key) => findAll(find(body, 'mm-fp-' + name), key).length;
-  assert.equal(count('pet', 'mm-fp-cell'), 20);
-  assert.equal(count('meg', 'mm-bar'), 6);
-  assert.equal(count('metabolism', 'mm-fp-cell'), 4);
-  assert.equal(count('genes', 'mm-fp-cell'), 12);
-  assert.match(find(body, 'mm-fp-trust').title, /原始.*含镜像/);
-  assert.equal(count('clinical', 'mm-fp-cell'), 9);
-  assert.ok(count('clinical', 'mm-fp-fdr') > 0);
-  assert.match(find(drawer, 'profile-drawer-meta').textContent, /^S–A P\d+/);
+  assert.equal(active(body), 'transmitters');
+  assert.equal(tabs(body).length, 6);
+  assert.equal(find(body, 'mm-seg').role, 'tablist');
+  assert.ok(tabs(body).every(control => control.role === 'tab' && control.type === 'button'));
+  assert.equal(find(tab(body, 'transmitters'), 'mm-tab-dot'), undefined);
+  assert.ok(find(tab(body, 'clinical'), 'mm-tab-dot'));
+  assert.equal(find(tab(body, 'genetics'), 'mm-tab-dot'), undefined);
+  assert.equal(meta(drawer).textContent, '');
   assert.doesNotMatch(body.textContent, /\d+\.\d{4}/);
-  const action = find(body, 'mm-fp-open-dialog');
-  assert.equal(action.textContent, '完整多模态剖面 ↗');
+  const action = find(body, 'mm-btn-full');
+  assert.equal(action.textContent, '完整剖面 ↗');
   action.onclick();
   assert.equal(opens(), 1);
-
+  more(body);
+  sort(body);
   select(dk, 42, true);
-  assert.equal(find(body, 'mm-fp-target').textContent, '↑5-HT2A P99');
-  assert.equal(find(body, 'mm-fp-open-dialog').textContent, 'Full Multimodal Profile ↗');
-
+  assert.equal(find(body, 'mm-kde-sort').textContent, 'Most Extreme ▾');
+  assert.equal(rows(body).length, 4);
+  assert.equal(find(body, 'mm-btn-full').textContent, 'Full Profile ↗');
+  sort(body);
+  assert.equal(find(body, 'mm-kde-sort').textContent, 'Lowest ▾');
+  sort(body);
+  assert.equal(find(body, 'mm-kde-sort').textContent, 'Highest ▾');
+  assert.equal(find(body, 'mm-kde-pri').textContent, '5-HT2a');
+  assert.equal(find(body, 'mm-kde-val').textContent, '99%');
+  tab(body, 'hierarchy').onclick();
+  assert.equal(find(body, 'mm-kde-edge-note'), undefined);
+  select(dk, 1);
+  assert.match(body.textContent, /仅覆盖右半球/);
   select(dk, 35);
-  assert.equal(findAll(body, 'mm-fp-row').length, 4);
-  assert.equal(find(body, 'mm-fp-hierarchy'), undefined);
-  assert.equal(find(body, 'mm-fp-meg'), undefined);
-  assert.equal(count('metabolism', 'mm-rail'), 1);
-  assert.equal(count('metabolism', 'mm-fp-cell'), 0);
-  const clinical = find(body, 'mm-fp-clinical');
-  assert.match(clinical.textContent, /体积缩小 −0\.84\*/);
-  assert.doesNotMatch(clinical.textContent, /P\d|\bz\b/);
-  assert.match(find(body, 'mm-fp-footnote').textContent, /14 个皮层下区.*已隐藏/);
+  assert.equal(active(body), 'transmitters');
+  assert.equal(tabs(body).length, 4);
+  assert.equal(tab(body, 'hierarchy'), undefined);
+  assert.equal(tab(body, 'meg'), undefined);
+  tab(body, 'metabolism').onclick();
+  assert.equal(rows(body).length, 1);
+  assert.equal(find(body, 'mm-btn-more'), undefined);
+  tab(body, 'clinical').onclick();
+  assert.match(body.textContent, /d −0\.84 缩小 ★/);
+  assert.doesNotMatch(body.textContent, /P\d|\bz\b|\d%/);
+  assert.match(body.textContent, /14 个皮层下区/);
+  assert.ok(!requests.some(url => url.includes('genes-profile')));
 });
 
-test('SV cards distinguish partial FDR coverage and label uncorrected p values', async t => {
+test('signals use the farther clean extreme and only FDR-significant effect sizes', () => {
+  const signal = (...values) => signalTone('meg', values.map(percentile => ({ percentile })));
+  assert.equal(signal(90, 9), 'is-lo');
+  assert.equal(signal(10, 91), 'is-hi');
+  assert.equal(signal(10.01, 89.99, null), null);
+  assert.equal(signalTone('transmitters', [
+    { percentile: 100, lowSpecificBinding: true },
+    { percentile: 1, cerebellarCaveat: true },
+  ]), null);
+  const missing = [{ d: null, fdrSignificant: true }, { d: -2, fdrSignificant: false }];
+  assert.equal(signalTone('clinical', missing), null);
+  assert.equal(signalTone('clinical', [
+    ...missing, { d: 0.2, fdrSignificant: true }, { d: -0.4, fdrSignificant: true },
+  ]), 'is-lo');
+});
+
+test('clinical sorting preserves unreported FDR, directions, rug ticks and map links', async t => {
   serveProfiles(t);
-  const { body, select } = mountTestCard(savedOpen, dk, 38);
+  const maps = [];
+  const { body, select } = mountTestCard(savedOpen, dk, 38, {
+    onOpenBrainMap: spec => maps.push(spec),
+  });
   body.children[0].onclick();
   await settle();
-  const clinical = () => find(body, 'mm-fp-clinical');
-  assert.match(clinical().textContent, /部分未报告 FDR/);
-  assert.doesNotMatch(clinical().textContent, /无显著差异/);
-  assert.match(find(body, 'mm-fp-footnote').textContent, /5 项 SV 未报告 FDR/);
-  select(dk, 38, true);
-  assert.match(clinical().textContent, /FDR partial/);
-  assert.match(find(body, 'mm-fp-footnote').textContent, /5 SV omit FDR/);
+  assert.equal(find(tab(body, 'clinical'), 'mm-tab-dot'), undefined);
+  tab(body, 'clinical').onclick();
+  assert.doesNotMatch(body.textContent, /无显著差异/);
+  assert.match(body.textContent, /皮层下源表未报告 FDR/);
   select(dk, 40, true);
-  const cells = findAll(clinical(), 'mm-fp-cell');
-  assert.match(cells[0].title, /FDR unreported · p 1\.83e-13 \(uncorr\.\)/);
-  assert.equal(cells.filter(cell => cell.title.includes('FDR unreported')).length, 5);
-  assert.ok(find(clinical(), 'mm-fp-fdr'));
+  assert.match(body.textContent, /5 subcortical disorders omit FDR/);
+  assert.equal(find(body, 'mm-kde-sort').textContent, 'Effect Size ▾');
+  assert.match(rows(body)[0].textContent, /d −1\.73 smaller ★/);
+  assert.equal(findAll(rows(body)[0], 'mm-kde-rug').length, 14);
+  rows(body)[0].onclick();
+  assert.deepEqual(maps, ['enigma_tlel:sv']);
+  more(body);
+  const unreported = rows(body).filter(row => row.title.includes('FDR unreported'));
+  assert.equal(unreported.length, 5);
+  assert.ok(unreported.some(row => row.title.includes('p 1.83e-13 (uncorr.)')));
+  assert.ok(unreported.every(row => !row.textContent.includes('★')));
+  const effects = () => rows(body).map(row => {
+    const id = row.dataset.mapId.replace(':', '_');
+    return peekProfileAssets(dk).atlas.maps[id][40];
+  });
+  sort(body);
+  assert.equal(find(body, 'mm-kde-sort').textContent, 'Reduction ▾');
+  assert.deepEqual(effects(), effects().sort((a, b) => a - b));
+  sort(body);
+  assert.equal(find(body, 'mm-kde-sort').textContent, 'Increase ▾');
+  assert.deepEqual(effects(), effects().sort((a, b) => b - a));
+  select(dk, 1);
+  assert.equal(find(body, 'mm-kde-sort').textContent, '增厚优先 ▾');
+  sort(body);
+  assert.equal(find(body, 'mm-kde-sort').textContent, '按效应量 ▾');
+  sort(body);
+  assert.equal(find(body, 'mm-kde-sort').textContent, '变薄优先 ▾');
 });
 
-test('missing gene asset preserves the other rows and standalone map navigation', async t => {
+test('genetics is deferred, revision guarded and shared with the full profile', async t => {
+  const gate = Promise.withResolvers();
+  const requests = serveProfiles(t, url => url.includes('genes-profile') ? gate.promise : null);
+  const maps = [];
+  await loadCoreProfileAssets('aal3', () => true);
+  const priorRequests = requests.length;
+  const { body, select, toggle, drawer } = mountTestCard(enabled, 'aal3', 1, {
+    onOpenBrainMap: spec => maps.push(spec),
+  });
+  toggle(true);
+  await settle();
+  assert.equal(active(body), 'hierarchy');
+  assert.equal(tabs(body).length, 5);
+  assert.equal(find(body, 'mm-btn-more').textContent, '查看其余 3 项 ▾');
+  more(body);
+  tab(body, 'meg').onclick();
+  assert.equal(rows(body).length, 4);
+  const svg = find(body, 'mm-kde-spark');
+  assert.equal(svg.viewBox, '0 0 128 32');
+  assert.deepEqual(svg.children.map(node => node.tagName), [
+    'defs', 'line', 'path', 'path', 'line', 'line', 'line', 'circle', 'circle',
+  ]);
+  assert.equal(find(svg, 'mm-kde-line').fill, 'none');
+  assert.equal(find(svg, 'mm-kde-point').r, '3.1');
+  assert.equal(find(svg, 'mm-kde-halo').r, '5.6');
+  assert.equal(find(svg, 'mm-kde-median')['stroke-dasharray'], '2 2');
+  assert.equal(requests.length, priorRequests);
+  tab(body, 'genetics').onclick();
+  assert.match(body.textContent, /正在加载/);
+  assert.deepEqual(requests.slice(priorRequests), ['./multimodal/genes-profile/aal3.json']);
+  tab(body, 'transmitters').onclick();
+  gate.resolve();
+  await settle();
+  assert.equal(active(body), 'transmitters');
+  const { geneProfile } = peekProfileAssets('aal3');
+  assert.equal(cachedKdeCount(geneProfile), 0);
+  tab(body, 'genetics').onclick();
+  assert.equal(cachedKdeCount(geneProfile), 4);
+  assert.equal(find(body, 'mm-trust-ok').textContent, 'AHBA · 6 位供体');
+  assert.match(find(body, 'mm-trust-ok').title, /原始.*含镜像/);
+  assert.equal(findAll(body, 'mm-kde-tag').length, 4);
+  rows(body)[0].onclick();
+  assert.match(maps[0], /^ahba:/);
+  select('aal3', 40);
+  assert.equal(find(body, 'mm-trust-warn').textContent, 'AHBA · 仅 1 位供体');
+  select('aal3', 92);
+  assert.match(find(body, 'mm-trust-warn').textContent, /仅镜像/);
+  select('aal3', 113);
+  assert.equal(find(body, 'mm-kde-pool').textContent, 'AHBA · 无数据');
+  toggle(false);
+  // Vermis I–II has neither gene data nor ASL-CBF, despite the cold estimate.
+  assert.equal(peekProfileAssets('aal3').atlas.maps.metab_asl_cbf[113], undefined);
+  assert.equal(meta(drawer).textContent, '1 维 · 20 项');
+  assert.equal((await loadProfileAssets('aal3', () => true)).geneProfile, geneProfile);
+  assert.equal(requests.length, priorRequests + 1);
+});
+
+test('missing gene asset can retry without losing other tabs or map navigation', async t => {
   const requests = serveProfiles(t, url => {
     if (url.includes('genes-profile')) throw new Error('Unavailable');
   });
@@ -291,10 +445,42 @@ test('missing gene asset preserves the other rows and standalone map navigation'
   });
   body.children[0].onclick();
   await settle();
-  assert.ok(requests.some(url => url.endsWith('genes-profile/schaefer200.json')));
-  assert.equal(find(body, 'mm-fp-trust').textContent, '无数据');
-  assert.equal(findAll(find(body, 'mm-fp-pet'), 'mm-fp-cell').length, 20);
-  assert.equal(find(body, 'mm-fp-open-dialog'), undefined);
-  find(body, 'mm-fp-open-map').onclick();
-  assert.match(maps[0], /^(pet_|metab_)/);
+  assert.equal(requests.at(-1), './multimodal/maps/schaefer200.json');
+  assert.ok(requests.every(url => !url.includes('genes-profile')));
+  tab(body, 'genetics').onclick();
+  await settle();
+  assert.equal(find(body, 'quiet').textContent, '加载失败，重试');
+  find(body, 'quiet').onclick();
+  await settle();
+  assert.equal(requests.filter(url => url.includes('genes-profile')).length, 2);
+  tab(body, 'transmitters').onclick();
+  assert.equal(rows(body).length, 4);
+  assert.equal(find(body, 'mm-btn-full'), undefined);
+  rows(body)[0].onclick();
+  assert.match(maps[0], /^pet_/);
 });
+
+test('keyboard selection and dialog loading share the cached core without prefetching genes',
+  async t => {
+    const requests = serveProfiles(t);
+    const atlasId = 'anatomical-mni152';
+    const { body, toggle, drawer } = mountTestCard(enabled, atlasId, 1);
+    toggle(true);
+    await settle();
+    const { atlas } = peekProfileAssets(atlasId);
+    assert.equal(cachedKdeCount(atlas), 4);
+    assert.equal(tab(body, 'hierarchy').tabIndex, 0);
+    tab(body, 'hierarchy').onkeydown({ key: 'ArrowRight', preventDefault() {} });
+    assert.equal(active(body), 'transmitters');
+    assert.equal(tab(body, 'hierarchy').tabIndex, -1);
+    assert.equal(tab(body, 'transmitters').tabIndex, 0);
+    assert.ok(!requests.some(url => url.includes('genes-profile')));
+    const count = requests.length;
+    const result = await loadProfileAssets(atlasId, () => true);
+    assert.equal(result.atlas, atlas);
+    assert.deepEqual(requests.slice(count), ['./multimodal/genes-profile/anatomical-mni152.json']);
+    toggle(false);
+    assert.equal(meta(drawer).textContent, '5 维 · 64 项');
+    assert.equal(cachedKdeCount(result.geneProfile), 0);
+    assert.equal(cachedKdeCount(atlas), 8);
+  });

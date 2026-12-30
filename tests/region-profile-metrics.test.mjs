@@ -10,7 +10,10 @@ import {
   PET_BARCODE_ORDER,
   buildRegionMultimodalProfile,
   classifyAtlasRegions,
+  cachedKdeCount,
+  computeKdeCurve,
   computePoolStats,
+  evaluateKdePoint,
   formatPoolScope,
   formatSigFigs,
   resolveReferencePool,
@@ -390,4 +393,65 @@ test('all 39,520 AHBA values and raw/mirrored coverage match the original matric
   }
   assert.equal(regions, 1520);
   assert.equal(comparisons, 39520);
+});
+
+test('KDE interpolates quartiles, uses sample SD and limits bandwidth for long tails', () => {
+  const values = [1, 2, 3, 4, 5, 6, null, NaN, Infinity, -Infinity, 100];
+  const curve = computeKdeCurve(values, values.slice(0, 10).keys());
+  assert.equal(curve.n, 6);
+  assert.equal(curve.h, 0.95 * (2.5 / 1.34) * Math.pow(6, -0.2));
+  const balanced = computeKdeCurve([0, 0, 2, 2]);
+  assert.equal(balanced.h, 0.95 * Math.sqrt(4 / 3) * Math.pow(4, -0.2));
+  assert.equal(curve.xMin, 1 - 1.25 * curve.h);
+  assert.equal(curve.xMax, 6 + 1.25 * curve.h);
+  assert.ok(Math.abs(curve.medT - 0.5) < 1e-12);
+  assert.equal(curve.norm.length, 45);
+  assert.equal(Math.max(...curve.norm.map(point => point.y)), 1);
+  assert.ok(curve.norm.every(point => Number.isFinite(point.y) && point.y >= 0));
+  const skew = computeKdeCurve([0, 1, 2, 3, 4, 10]);
+  assert.equal(skew.h, 0.95 * (2.5 / 1.34) * Math.pow(6, -0.2));
+  assert.equal(computeKdeCurve(values).h, 99 * 0.08);
+  assert.equal(evaluateKdePoint(curve, -1000).curT, 0.035);
+  assert.equal(evaluateKdePoint(curve, 1000).curT, 0.965);
+  assert.equal(evaluateKdePoint(computeKdeCurve([1, 2, 2, 3]), 2).rankHigh, 2);
+});
+
+test('KDE tolerates missing data, singletons and constants, with rugs up to 20 values', () => {
+  assert.equal(computeKdeCurve([null, NaN, Infinity]), null);
+  assert.equal(evaluateKdePoint(null, 1), null);
+  for (const n of [1, 2, 20, 21]) {
+    const curve = computeKdeCurve(Array(n).fill(3));
+    assert.equal(curve.rug.length, n <= 20 ? n : 0);
+    assert.equal(curve.medT, 0.5);
+    assert.equal(curve.norm[22].y, 1);
+    assert.ok(curve.norm.every(({ y }, index) => Number.isFinite(y) && (index === 22 || y < 1)));
+    assert.equal(evaluateKdePoint(curve, null), null);
+    assert.deepEqual(evaluateKdePoint(curve, 3), { curT: 0.5, curY: 1, rankHigh: 1 });
+  }
+});
+
+test('KDE reuses only the same dataset, metric and pool across regions', () => {
+  const atlas = { ...dk };
+  const geneProfile = readAsset('genes-profile/desikan-killiany.json');
+  const profile = regionId => buildRegionMultimodalProfile({
+    atlas, catalog, geneProfile, regionId, atlasRegions: dkLabels,
+  });
+  const first = profile(1);
+  const second = profile(2);
+  const nucleus = profile(35);
+  assert.equal(cachedKdeCount(atlas), 0);
+  assert.equal(cachedKdeCount(geneProfile), 0);
+  const curve = first.transmitters[0].getCurve();
+  assert.equal(curve, second.transmitters[0].getCurve());
+  assert.notEqual(curve, nucleus.transmitters[0].getCurve());
+  assert.notEqual(curve, second.transmitters[1].getCurve());
+  assert.notEqual(curve, dkProfile(1).transmitters[0].getCurve());
+  assert.equal(cachedKdeCount(atlas), 3);
+  const point = item => evaluateKdePoint(item.getCurve(), item.value);
+  assert.notEqual(point(first.transmitters[0]).curT, point(second.transmitters[0]).curT);
+  for (const key of ['geneSets', 'markerGenes']) {
+    assert.equal(first.genetics[key][0].getCurve(), second.genetics[key][0].getCurve());
+  }
+  assert.equal(cachedKdeCount(geneProfile), 2);
+  assert.equal(nucleus.clinical.items[0].getCurve().rug.length, 14);
 });

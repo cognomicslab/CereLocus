@@ -30,6 +30,12 @@ export function find(node, className) {
 }
 
 // Only implement the DOM used by the profile and its two host controllers.
+export function createElementNS(namespaceURI, tagName) {
+  const node = createElement(tagName);
+  node.namespaceURI = namespaceURI;
+  return node;
+}
+
 export function createElement(tagName) {
   return {
     tagName,
@@ -72,6 +78,7 @@ export function createElement(tagName) {
       return null;
     },
     setAttribute(key, value) {
+      if (key === 'class') this.className = value;
       this[key] = value;
     },
     addEventListener(type, handler) {

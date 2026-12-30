@@ -136,6 +136,88 @@ export function computePoolStats(values, regionId, poolIds = null) {
   return { value, percentile: 100 * rank / count, z };
 }
 
+// The empirical percentile stays independent of this smoothed, display-only density.
+const curvesByDataset = new WeakMap();
+
+export function computeKdeCurve(values, poolIds = Object.keys(values)) {
+  const clean = Array.from(poolIds, id => values[id]).filter(Number.isFinite).sort((a, b) => a - b);
+  const n = clean.length;
+  if (!n) return null;
+
+  function quantile(probability) {
+    const index = (n - 1) * probability;
+    const lower = Math.floor(index);
+    return clean[lower] + (clean[Math.ceil(index)] - clean[lower]) * (index - lower);
+  }
+
+  const mean = clean.reduce((sum, value) => sum + value, 0) / n;
+  const squares = clean.reduce((sum, value) => sum + (value - mean) ** 2, 0);
+  const sd = Math.sqrt(squares / Math.max(1, n - 1)) || 1e-6;
+  const iqr = quantile(0.75) - quantile(0.25);
+  const robustSd = iqr > 0 ? Math.min(sd, iqr / 1.34) : sd;
+  const span = Math.max(clean[n - 1] - clean[0], 1e-6);
+  const h = Math.max(0.95 * robustSd * Math.pow(n, -0.2), span * 0.08);
+  const xMin = clean[0] - h * 1.25;
+  const xMax = clean[n - 1] + h * 1.25;
+  const constant = clean[0] === clean[n - 1];
+  const toT = value => constant ? 0.5 : Math.max(0.035, Math.min(0.965,
+    (value - xMin) / (xMax - xMin),
+  ));
+
+  function density(x) {
+    let sum = 0;
+    for (const value of clean) {
+      const z = (x - value) / h;
+      sum += Math.exp(-0.5 * z * z);
+    }
+    return sum / (n * h);
+  }
+
+  // A centered kernel also works when adding h to a large constant rounds back to itself.
+  const grid = Array.from({ length: 45 }, (_, index) => {
+    const t = index / 44;
+    const z = (t - 0.5) * 2.5;
+    const y = constant ? Math.exp(-0.5 * z * z) / h : density(xMin + t * (xMax - xMin));
+    return { t, y };
+  });
+  const peak = Math.max(...grid.map(point => point.y)) || 1;
+  const normalizedDensity = value => constant ? 1 : density(value) / peak;
+  const median = quantile(0.5);
+  return {
+    n, h, xMin, xMax, clean, toT, normalizedDensity,
+    medT: toT(median),
+    medY: normalizedDensity(median),
+    norm: grid.map(({ t, y }) => ({ t, y: y / peak })),
+    rug: n <= 20 ? clean.map(toT) : [],
+  };
+}
+
+export function evaluateKdePoint(curve, value) {
+  if (!curve || !Number.isFinite(value)) return null;
+  let rankHigh = 1;
+  for (const observation of curve.clean) {
+    if (observation > value) rankHigh += 1;
+  }
+  return { curT: curve.toT(value), curY: curve.normalizedDensity(value), rankHigh };
+}
+
+export function getOrComputeKdeCurve(dataset, mapId, values, pool) {
+  let cache = curvesByDataset.get(dataset);
+  if (!cache) {
+    cache = new Map();
+    curvesByDataset.set(dataset, cache);
+  }
+  const { poolKind, rightHemiOnly, excludeCerebellum, poolSize, poolIds } = pool;
+  const signature = [poolKind, !!rightHemiOnly, !!excludeCerebellum, poolSize].join(':');
+  const key = `${dataset.atlasId}|${mapId}|${signature}`;
+  if (!cache.has(key)) cache.set(key, computeKdeCurve(values, poolIds));
+  return cache.get(key);
+}
+
+export function cachedKdeCount(dataset) {
+  return curvesByDataset.get(dataset)?.size ?? 0;
+}
+
 export function formatSigFigs(value, sigFigs = 3) {
   if (!Number.isFinite(value)) return '—';
   if (value === 0) return '0';
@@ -166,7 +248,7 @@ export function summarizeDonorCoverage(rawSamples, rawDonors, mirroredDonors, en
   return { ...counts, tier: 'none', shortText: fullText, fullText };
 }
 
-function describeValues(context, values, options) {
+function describeValues(context, values, dataset, mapId, options) {
   const { regionId, classification, english } = context;
   const pool = resolveReferencePool(values, regionId, classification, options);
   const stats = computePoolStats(values, regionId, pool.poolIds);
@@ -174,6 +256,8 @@ function describeValues(context, values, options) {
     value: stats?.value ?? null,
     percentile: stats?.percentile ?? null,
     z: stats?.z ?? null,
+    // Only visible rows request a fit. Genes share a dataset across decoded value arrays.
+    getCurve: () => getOrComputeKdeCurve(dataset, mapId, values, pool),
     pool: { ...pool, label: formatPoolScope(pool, english) },
   };
 }
@@ -183,7 +267,9 @@ function describeMap(context, id) {
   const excludeCerebellum = CEREBELLAR_REFERENCE_PET_IDS.has(id)
     && context.tissueGroup !== 'cerebellum';
   const values = context.atlas.maps[id] ?? {};
-  const stats = describeValues(context, values, { rightHemiOnly, excludeCerebellum });
+  const stats = describeValues(context, values, context.atlas, id, {
+    rightHemiOnly, excludeCerebellum,
+  });
   return { ...context.metadata.get(id), id, ...stats };
 }
 
@@ -250,22 +336,22 @@ function buildGenetics(context, profile, genePc1) {
     profile.mirroredDonorCounts[position],
     context.english,
   );
-  function describeExpression(readValue) {
+  function describeExpression(mapId, readValue) {
     const values = {};
     profile.regionIds.forEach((id, index) => {
       values[id] = readValue(index);
     });
-    return describeValues(context, values);
+    return describeValues(context, values, profile, mapId);
   }
 
   const markerGenes = profile.markerGenes.map(({ codes, ...marker }) => {
-    const stats = describeExpression(index =>
+    const stats = describeExpression(marker.symbol, index =>
       codes[index] === profile.missingByte ? NaN : codes[index] / profile.scaleMax,
     );
     return { ...marker, code: codes[position], ...stats };
   });
   const geneSets = profile.geneSets.map(({ codeSums, validCounts, ...set }) => {
-    const stats = describeExpression(index => validCounts[index]
+    const stats = describeExpression(set.id, index => validCounts[index]
       ? codeSums[index] / (profile.scaleMax * validCounts[index])
       : NaN,
     );
@@ -298,6 +384,8 @@ function describeDisorder(context, disorder, metric) {
   return {
     id,
     mapId,
+    pool: item.pool,
+    getCurve: item.getCurve,
     brainMapSpec: `${id}:${metric}`,
     disorder,
     labelZh: item.nameZh?.split(' · ')[0] ?? disorder,
@@ -347,7 +435,7 @@ export function strongestClinicalHit(clinical) {
     .sort((left, right) => Math.abs(right.d) - Math.abs(left.d))[0];
 }
 
-function signedEffect(value) {
+export function signedEffect(value) {
   if (value === 0) return '0';
   // Do not turn a small nonzero group difference into a signed zero.
   const decimals = Math.abs(value) < 0.01 ? 3 : 2;

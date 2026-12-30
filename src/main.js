@@ -3736,6 +3736,7 @@ function currentAtlasRegionsForMultimodal() {
   return activeRegions().map(region => ({
     id: region.id,
     group: labels?.get?.(region.id)?.group ?? null,
+    hemisphere: region.hemisphere ?? inferHemisphere(labels?.get?.(region.id)),
   }));
 }
 
@@ -3775,6 +3776,7 @@ createRegionCardModules({
   getAtlasRegions: currentAtlasRegionsForMultimodal,
   onOpenFullProfile: openFullMultimodalProfile,
   getContext: () => ({
+    regionName: $('selectedName')?.textContent,
     atlasId: activeAtlasId(),
     source: mode === 'surface' ? nativeSession?.source : state.source,
     anatomyOnly: isPureAnatomyVolume(),

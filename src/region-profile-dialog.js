@@ -1,5 +1,4 @@
 import {
-  MEG_SYMBOLS,
   buildRegionMultimodalProfile,
   clinicalReadout,
   formatSigFigs,
@@ -14,8 +13,7 @@ function rawText(item) {
 
 function createDialogView(document, english, onOpenBrainMap) {
   const view = createProfileView(document, english);
-  const { make, rail } = view;
-  const local = (zh, en) => english ? en : zh;
+  const { make, spark, tooltip, local } = view;
 
   function section(title) {
     const block = make('section', 'mm-dialog-block');
@@ -38,6 +36,11 @@ function createDialogView(document, english, onOpenBrainMap) {
     if (spec.startsWith('ahba:')) {
       action.setAttribute('aria-describedby', 'mmGeneScope');
     }
+    row.className += ' is-clickable';
+    row.onclick = event => {
+      if (event?.target?.closest?.('a, button')) return;
+      onOpenBrainMap(spec);
+    };
     action.onclick = () => onOpenBrainMap(spec);
     row.append(action);
   }
@@ -45,9 +48,11 @@ function createDialogView(document, english, onOpenBrainMap) {
   function dataRow(kind, item, name, spec = item.id, value = rawText(item)) {
     const row = make('div', 'mm-dialog-row mm-dialog-' + kind);
     row.dataset.mapId = spec;
+    row.title = tooltip(item);
+    if (item.cerebellarCaveat) row.className += ' is-caveat';
     row.append(
       make('strong', 'mm-dialog-name', name),
-      rail(item, kind === 'pet'),
+      spark(item, true),
       make('span', 'mm-dialog-rank', percentileText(item)),
       make('span', 'mm-dialog-value', value),
     );
@@ -55,7 +60,7 @@ function createDialogView(document, english, onOpenBrainMap) {
     return row;
   }
 
-  return { ...view, local, section, note, addAction, dataRow };
+  return { ...view, section, note, addAction, dataRow };
 }
 
 function petSection(view, profile) {
@@ -63,8 +68,8 @@ function petSection(view, profile) {
   const block = section(local('PET / SPECT · 递质与突触', 'PET / SPECT · Transmitters & synapses'));
   if (profile.isCerebellum) {
     block.append(make('div', 'mm-dialog-warning', local(
-      '斜线标记的示踪剂以小脑为动力学参照区。小脑值需谨慎解读，未纳入突出靶点。',
-      'Hatched tracers use a cerebellar kinetic reference. Interpret with caution. ' +
+      '标有「参照区」的示踪剂以小脑为动力学参照区。小脑值需谨慎解读，未纳入突出靶点。',
+      'Tracers marked “Reference” use a cerebellar kinetic reference. Interpret with caution. ' +
         'These targets are excluded from highlights.',
     )));
   }
@@ -131,20 +136,11 @@ function hierarchySection(view, profile) {
 }
 
 function megSection(view, meg) {
-  const { make, section, local, label, bandBar, addAction } = view;
+  const { section, local, label, dataRow } = view;
   const block = section(local('MEG · 电生理', 'MEG · Electrophysiology'));
-  const bands = make('div', 'mm-dialog-bands');
-  [...meg.bands, meg.timescale].forEach((item, index) => {
-    const column = make('div', 'mm-dialog-band');
-    column.append(
-      make('strong', 'mm-dialog-rank', percentileText(item)),
-      bandBar(item, MEG_SYMBOLS[index] || 'τ'),
-      make('span', 'mm-dialog-value', rawText(item)),
-    );
-    addAction(column, item.id, label(item));
-    bands.append(column);
-  });
-  block.append(bands);
+  for (const item of [...meg.bands, meg.timescale]) {
+    block.append(dataRow('meg', item, label(item)));
+  }
   return block;
 }
 
@@ -299,7 +295,7 @@ export async function mountProfileDialog({
   const section = make('section', 'analysis-section mm-dialog-section');
   section.id = 'mmProfile';
   const heading = make('h3', 'mm-dialog-heading',
-    local('多模态脑区剖面', 'Multimodal Brain Profile'));
+    local('多模态脑区剖面', 'Multimodal Region Profile'));
   heading.tabIndex = -1;
   const status = view.note(local('正在加载…', 'Loading…'));
   status.setAttribute('role', 'status');
@@ -325,8 +321,9 @@ export async function mountProfileDialog({
   // Keep the focusable heading mounted while the loading indicator is replaced.
   status.replaceWith(header);
   section.append(view.note(local(
-    'P 表示同类组织内的百分位，按各指标的有效脑区计算。蓝色偏低，橙色偏高，— 表示缺失。',
-    'P ranks valid regions of the same tissue per measure. Blue is low, orange high, — missing.',
+    'P 表示同类组织内的百分位，按各指标的有效脑区计算。虚线为中位数，圆点为当前脑区。蓝色偏低，橙色偏高，— 表示缺失。',
+    'P ranks valid regions of the same tissue per measure. ' +
+      'Dashed line = median, dot = region. Blue is low, orange high, — missing.',
   )));
   if (onOpenBrainMap) {
     section.append(view.note(local(

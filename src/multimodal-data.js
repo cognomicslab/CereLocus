@@ -77,13 +77,27 @@ async function fetchAsset(file, decode) {
 // Share in-flight requests across lens changes, but allow retries after a failed download.
 function loadAsset(file, decode) {
   if (!assetCache.has(file)) {
-    const request = fetchAsset(file, decode).catch((error) => {
+    const entry = {};
+    entry.request = fetchAsset(file, decode).then(data => {
+      entry.data = data;
+      return data;
+    }).catch((error) => {
       assetCache.delete(file);
       throw error;
     });
-    assetCache.set(file, request);
+    assetCache.set(file, entry);
   }
-  return assetCache.get(file);
+  return assetCache.get(file).request;
+}
+
+// A collapsed profile may read completed downloads from any surface without starting a request.
+export function peekProfileAssets(atlasId) {
+  const catalog = assetCache.get('reference-maps-catalog.json')?.data;
+  const file = catalog?.atlases[atlasId]?.file;
+  const atlas = assetCache.get(file)?.data;
+  if (!atlas) return null;
+  const geneProfile = assetCache.get(`genes-profile/${atlasId}.json`)?.data;
+  return { catalog, atlas, geneProfile };
 }
 
 export function loadGeneIndex() {
