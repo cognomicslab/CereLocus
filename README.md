@@ -1,19 +1,34 @@
+<div align="center">
+
 **English** · [简体中文](./README.zh-CN.md)
 
-# CereLocus (formerly 3D_brain)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/brand/readme-hero-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="./assets/brand/readme-hero-light.svg">
+  <img alt="CereLocus (formerly 3D_brain) — Interactive 3D Brain Atlas, MNI152 Coordinate Probe, and Multimodal Brain Maps" src="./assets/brand/readme-hero-light.svg" width="540">
+</picture>
+
+<p>
+  <strong>Interactive 3D Brain Atlas · MNI152 Coordinate Probe · Multimodal Brain Maps</strong><br>
+  <sub><em>formerly 3D_brain</em> · maintained by <a href="https://github.com/cognomicslab">Cognomics Lab</a></sub>
+</p>
+
+<p>
+  <a href="https://cerelocus.pages.dev/"><strong>Live Web App ↗</strong></a> ·
+  <a href="https://cerelocus.pages.dev/animal/">Animal Edition</a> ·
+  <a href="https://cerelocus.pages.dev/verify.html">Atlas Verification</a> ·
+  <a href="https://cerelocus.pages.dev/pipeline.html">Technical Pipeline</a> ·
+  <a href="./zotero-plugin/README.md">Zotero Plugin v1.1.7</a> ·
+  <a href="./USER_GUIDE.md">User Guide</a> ·
+  <a href="./LICENSE">MIT&nbsp;License</a>
+</p>
+
+</div>
 
 An interactive 3D brain atlas, MNI152 coordinate probe, and multimodal cortical brain-maps
 workbench running directly in your browser. Inspect anatomical boundaries, link 3D selections to
 MNI152 T1w axial, coronal, and sagittal slices, and decode coordinates against neuroimaging
 literature locally without uploading your data.
-
-[Live Web App](https://cerelocus.pages.dev/) ·
-[Animal Edition](https://cerelocus.pages.dev/animal/) ·
-[Atlas Verification](https://cerelocus.pages.dev/verify.html) ·
-[Technical Pipeline](https://cerelocus.pages.dev/pipeline.html) ·
-[CereLocus for Zotero v1.1.7](./zotero-plugin/README.md) ·
-[User Guide](./USER_GUIDE.md) ·
-[MIT License](./LICENSE)
 
 ![CereLocus main workbench showing Left Middle Frontal Gyrus, modular region card, and MNI152 T1w slices](./assets/screenshots/01-main-atlas-slices.png)
 

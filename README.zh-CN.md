@@ -1,17 +1,32 @@
+<div align="center">
+
 [English](./README.md) · **简体中文**
 
-# CereLocus（原名 3D_brain）
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/brand/readme-hero-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="./assets/brand/readme-hero-light.svg">
+  <img alt="CereLocus（原名 3D_brain）— 交互式三维脑图谱、MNI152 坐标探针与多模态全脑图工作台" src="./assets/brand/readme-hero-light.svg" width="540">
+</picture>
+
+<p>
+  <strong>三维脑图谱 · MNI152 坐标探针 · 多模态全脑图工作台</strong><br>
+  <sub>原名 <em>3D_brain</em> · 由 <a href="https://github.com/cognomicslab">Cognomics Lab</a> 维护</sub>
+</p>
+
+<p>
+  <a href="https://cerelocus.pages.dev/"><strong>在线应用 ↗</strong></a> ·
+  <a href="https://cerelocus.pages.dev/animal/">动物脑版</a> ·
+  <a href="https://cerelocus.pages.dev/verify.html">图谱核验</a> ·
+  <a href="https://cerelocus.pages.dev/pipeline.html">技术流程</a> ·
+  <a href="./zotero-plugin/README.zh-CN.md">CereLocus for Zotero v1.1.7</a> ·
+  <a href="./3D_brain-%E7%94%A8%E6%88%B7%E6%89%8B%E5%86%8C.md">用户手册</a> ·
+  <a href="./LICENSE">MIT 协议</a> ·
+  <a href="./docs/THIRD_PARTY_LICENSES.txt">第三方许可说明</a>
+</p>
+
+</div>
 
 在浏览器本地运行的三维脑图谱、MNI152 坐标探针与多模态全脑图工作台。无需安装、文件零上传，即可在三维视图中查看脑区边界、联动 MNI152 T1w 三向切片并进行文献功能解码。
-
-[在线应用](https://cerelocus.pages.dev/) ·
-[动物脑版](https://cerelocus.pages.dev/animal/) ·
-[图谱核验](https://cerelocus.pages.dev/verify.html) ·
-[技术流程](https://cerelocus.pages.dev/pipeline.html) ·
-[CereLocus for Zotero v1.1.7](./zotero-plugin/README.zh-CN.md) ·
-[用户手册](./3D_brain-%E7%94%A8%E6%88%B7%E6%89%8B%E5%86%8C.md) ·
-[MIT 协议](./LICENSE) ·
-[第三方许可说明](./docs/THIRD_PARTY_LICENSES.txt)
 
 ![CereLocus 主界面：选中左侧额中回、五抽屉模块化脑区卡片与 MNI152 T1w 三向体素切片](./assets/screenshots/01-main-atlas-slices.png)
 
