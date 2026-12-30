@@ -19,7 +19,7 @@
   <a href="https://cerelocus.pages.dev/verify.html">Atlas Verification</a> ·
   <a href="https://cerelocus.pages.dev/pipeline.html">Technical Pipeline</a> ·
   <a href="./zotero-plugin/README.md">Zotero Plugin v1.1.7</a> ·
-  <a href="./USER_GUIDE.md">User Guide</a> ·
+  <a href="./guides/USER_GUIDE.md">User Guide</a> ·
   <a href="./LICENSE">MIT&nbsp;License</a>
 </p>
 
@@ -88,6 +88,22 @@ literature locally without uploading your data.
 [tracts]: ./assets/screenshots/03-hcp1065-white-matter.png
 [exploded]: ./assets/screenshots/02-exploded-view.png
 [animal]: ./assets/screenshots/05-animal-brain.png
+
+## Repository structure
+
+> **Tip for visitors:** [`docs/`](./docs/README.md) is the **auto-generated website deployment bundle** (published to Cloudflare Pages and GitHub Pages), not the documentation source. Read manuals in [`guides/`](./guides/README.md) and explore application code in [`src/`](./src/README.md).
+
+| Group | Path | Purpose |
+| --- | --- | --- |
+| **Docs & plugin** | [`guides/`](./guides/README.md) | English and Simplified Chinese user guides |
+| | [`zotero-plugin/`](./zotero-plugin/README.md) | CereLocus for Zotero v1.1.7 companion plugin |
+| | `assets/` | README screenshots and dual-theme vector brand artwork |
+| **Source & data** | [`src/`](./src/README.md) | Web application modules, Workers, styles, and `src/templates/` HTML templates |
+| | [`public/`](./public/README.md) | Verified 3D brain atlases, 60 Brain Maps bundles, multimodal reference maps, and surfaces |
+| | [`tests/`](./tests/README.md) | Automated Node test suite (`npm test`, 700 assertions) |
+| **Build & deploy** | [`scripts/`](./scripts/README.md) | Organized into `build/`, `data/`, `verify/`, and `capture/` pipelines |
+| | [`functions/`](./functions/README.md) & `lib/` | Cloudflare Pages serverless API routes and shared helpers |
+| | [`docs/`](./docs/README.md) | Generated static production site bundle (rebuilt via `npm run build`) |
 
 ## Quick start
 

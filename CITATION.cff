@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use CereLocus in your research, teaching, or figures, please cite this software."
+type: software
+title: "CereLocus"
+abstract: >-
+  CereLocus (formerly 3D_brain) is a browser-native interactive 3D brain atlas,
+  MNI152 stereotaxic coordinate probe, and multimodal cortical brain-maps
+  workbench with synchronized T1w three-plane slices, NeuroStore literature
+  decoding, 60 reference brain maps across 8 neuroscience domains, animal
+  stereotaxic atlases, and a Zotero PDF companion plugin.
+authors:
+  - family-names: "Duan"
+    given-names: "Yuhao"
+    affiliation: "Cognomics Lab"
+repository-code: "https://github.com/cognomicslab/CereLocus"
+url: "https://cerelocus.pages.dev/"
+license: MIT
+keywords:
+  - brain-atlas
+  - neuroimaging
+  - neuroanatomy
+  - mni152
+  - threejs
+  - brain-maps
+  - cortical-surface
+  - zotero

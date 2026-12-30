@@ -15,7 +15,7 @@
 
 ## 安装
 
-1. 从 [GitHub v1.1.7 发布页](https://github.com/sonia1maslova/3D-brain/releases/tag/zotero-v1.1.7)获取 `.xpi`，或[直接下载安装包](https://cerelocus.pages.dev/downloads/3d-brain-zotero.xpi?v=1.1.7)。也可在 [Zotero Plugins Atlas](https://zoteroplugins.org/p/3d-brain) 或 Zotero 中文插件商店（[English](https://zotero-chinese.github.io/en/plugins/sonia1maslova/3D-brain) · [简体中文](https://zotero-chinese.github.io/plugins/sonia1maslova/3D-brain)）查找插件。
+1. 从 [GitHub v1.1.7 发布页](https://github.com/cognomicslab/CereLocus/releases/tag/zotero-v1.1.7)获取 `.xpi`，或[直接下载安装包](https://cerelocus.pages.dev/downloads/3d-brain-zotero.xpi?v=1.1.7)。也可在 [Zotero Plugins Atlas](https://zoteroplugins.org/p/3d-brain) 或 Zotero 中文插件商店（[English](https://zotero-chinese.github.io/en/plugins/sonia1maslova/3D-brain) · [简体中文](https://zotero-chinese.github.io/plugins/sonia1maslova/3D-brain)）查找插件。
 2. 在 Zotero 中打开 **工具 → 插件**。
 3. 打开齿轮菜单，选择 **从文件安装插件**，再选择 `.xpi` 文件。
 

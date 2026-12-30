@@ -19,7 +19,7 @@
   <a href="https://cerelocus.pages.dev/verify.html">图谱核验</a> ·
   <a href="https://cerelocus.pages.dev/pipeline.html">技术流程</a> ·
   <a href="./zotero-plugin/README.zh-CN.md">CereLocus for Zotero v1.1.7</a> ·
-  <a href="./3D_brain-%E7%94%A8%E6%88%B7%E6%89%8B%E5%86%8C.md">用户手册</a> ·
+  <a href="./guides/USER_GUIDE.zh-CN.md">用户手册</a> ·
   <a href="./LICENSE">MIT 协议</a> ·
   <a href="./docs/THIRD_PARTY_LICENSES.txt">第三方许可说明</a>
 </p>
@@ -67,6 +67,22 @@
 [tracts]: ./assets/screenshots/03-hcp1065-white-matter.png
 [exploded]: ./assets/screenshots/02-exploded-view.png
 [animal]: ./assets/screenshots/05-animal-brain.png
+
+## 项目结构导览
+
+> **访客提示：**[`docs/`](./docs/README.md) 是由 `npm run build` **自动生成的线上发布产物目录**（供 Cloudflare Pages 与 GitHub Pages 直接部署），并非文档源码。阅读中文使用手册请前往 [`guides/`](./guides/README.md)，查看前端核心代码请前往 [`src/`](./src/README.md)。
+
+| 分组 | 目录 | 说明 |
+| --- | --- | --- |
+| **文档与插件** | [`guides/`](./guides/README.md) | 中英文完整用户手册 |
+| | [`zotero-plugin/`](./zotero-plugin/README.zh-CN.md) | CereLocus for Zotero v1.1.7 伴随插件源码 |
+| | `assets/` | README 界面截图与深/浅双主题矢量品牌横幅 |
+| **核心源码与数据** | [`src/`](./src/README.md) | Web 应用核心模块、Worker、样式及 `src/templates/` 页面模板 |
+| | [`public/`](./public/README.md) | 经 SHA-256 校验的脑图谱、60 套 Brain Maps、多模态参考图与皮层模板 |
+| | [`tests/`](./tests/README.md) | 自动化测试套件（`npm test`，共 700 项用例） |
+| **构建与线上发布** | [`scripts/`](./scripts/README.md) | 按职责拆分为 `build/`、`data/`、`verify/`、`capture/` 四个子目录 |
+| | [`functions/`](./functions/README.md) 与 `lib/` | Cloudflare Pages 无服务器 API 路由与共享辅助模块 |
+| | [`docs/`](./docs/README.md) | 线上站点发布包（自动构建生成，请勿手工修改） |
 
 ## 快速开始
 

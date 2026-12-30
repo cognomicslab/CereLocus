@@ -15,7 +15,7 @@ Save the result to a Zotero note with a link back to the PDF page.
 
 ## Install
 
-1. Get the `.xpi` from the [GitHub release v1.1.7](https://github.com/sonia1maslova/3D-brain/releases/tag/zotero-v1.1.7) or [download it directly](https://cerelocus.pages.dev/downloads/3d-brain-zotero.xpi?v=1.1.7). You can also find the plug-in in [Zotero Plugins Atlas](https://zoteroplugins.org/p/3d-brain) or the Zotero Chinese Plugin Store ([English](https://zotero-chinese.github.io/en/plugins/sonia1maslova/3D-brain) · [简体中文](https://zotero-chinese.github.io/plugins/sonia1maslova/3D-brain)).
+1. Get the `.xpi` from the [GitHub release v1.1.7](https://github.com/cognomicslab/CereLocus/releases/tag/zotero-v1.1.7) or [download it directly](https://cerelocus.pages.dev/downloads/3d-brain-zotero.xpi?v=1.1.7). You can also find the plug-in in [Zotero Plugins Atlas](https://zoteroplugins.org/p/3d-brain) or the Zotero Chinese Plugin Store ([English](https://zotero-chinese.github.io/en/plugins/sonia1maslova/3D-brain) · [简体中文](https://zotero-chinese.github.io/plugins/sonia1maslova/3D-brain)).
 2. In Zotero, open **Tools → Plugins**.
 3. Open the gear menu, choose **Install Plugin From File**, and select the `.xpi`.
 
