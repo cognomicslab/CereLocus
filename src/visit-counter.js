@@ -1,3 +1,4 @@
+import { classifyAcquisitionChannel, normalizeAcquisitionChannel } from '../lib/site-stats.js';
 import { isGitHubPages } from './hosting.js';
 import { isStandaloneMode } from './pwa.js';
 
@@ -11,6 +12,7 @@ const SEEN_DAY_KEY = '3d-brain-seen-day-v1';
 const SESSION_KEY = '3d-brain-visit-day-v1';
 const LOOKUP_DAY_KEY = '3d-brain-zotero-lookup-day-v1';
 export const VISIT_EXCLUDE_KEY = '3d-brain-exclude-visits-v1';
+export const ACQ_CHANNEL_KEY = '3d-brain-acq-channel-v1';
 const LOOKUP_PARAM_KEYS = ['region', 'mni', 'coord', 'q', 'search', 'query', 'term', 'function'];
 
 export function isOfficialGitHubPages(location) {
@@ -50,6 +52,43 @@ function safeSet(storage, key, value) {
 
 function safeRemove(storage, key) {
   try { storage?.removeItem?.(key); } catch { /* ignore storage restrictions */ }
+}
+
+function browserStorage(window, name) {
+  try {
+    return window?.[name];
+  } catch {
+    return null;
+  }
+}
+
+export function captureAcquisitionChannel({
+  window = globalThis,
+  document = globalThis.document,
+  storage = null,
+} = {}) {
+  const store = storage || browserStorage(window, 'sessionStorage');
+  const existing = normalizeAcquisitionChannel(safeGet(store, ACQ_CHANNEL_KEY));
+  if (existing) return existing;
+
+  const params = new URLSearchParams(window?.location?.search || '');
+  const channel = normalizeAcquisitionChannel(params.get('from'))
+    || normalizeAcquisitionChannel(params.get('utm_source'))
+    || classifyAcquisitionChannel({ referer: document?.referrer || '' });
+  safeSet(store, ACQ_CHANNEL_KEY, channel);
+  return channel;
+}
+
+export function buildZoteroDownloadHref(baseHref, entry, channel) {
+  if (entry !== 'menu' && entry !== 'help') return baseHref;
+  // Keep relative paths intact for animal pages and repository subdirectories.
+  const [address, ...fragment] = baseHref.split('#');
+  const [path, ...query] = address.split('?');
+  const params = new URLSearchParams(query.join('?'));
+  params.set('entry', entry);
+  params.set('ch', normalizeAcquisitionChannel(channel) || 'direct');
+  const suffix = fragment.length ? '#' + fragment.join('#') : '';
+  return `${path}?${params}${suffix}`;
 }
 
 export function formatVisitBadge(total, today, lang = 'zh') {
@@ -100,15 +139,8 @@ export function initVisitCounter({
     : endpoint;
   const crossOrigin = onOfficialGhPages && targetEndpoint.startsWith('https://');
 
-  function browserStorage(name) {
-    try {
-      return window?.[name];
-    } catch {
-      return null;
-    }
-  }
-  const store = storage || browserStorage('sessionStorage');
-  const history = localStorage || browserStorage('localStorage');
+  const store = storage || browserStorage(window, 'sessionStorage');
+  const history = localStorage || browserStorage(window, 'localStorage');
   const params = new URLSearchParams(window?.location?.search || '');
   const noTrackParam = String(params.get('notrack') || '').trim().toLowerCase();
   if (noTrackParam === '1' || noTrackParam === 'true') {

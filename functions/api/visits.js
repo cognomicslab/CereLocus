@@ -2,19 +2,23 @@ import {
   accessStats,
   beijingDateKey,
   countsFor,
+  extractClientIp,
+  hashDailyIp,
   increment,
   isCrawlerUserAgent,
+  isExcludedIp,
   jsonResponse,
+  MAX_DAILY_IP_HASHES,
+  normalizeSeenDay,
+  normalizeSeenIpHashes,
   recentDays,
   safeCount,
   storageErrorResponse,
 } from '../../lib/site-stats.js';
 
-export { beijingDateKey };
+export { beijingDateKey, extractClientIp, hashDailyIp, isExcludedIp };
 
 const SOURCE_KEYS = ['web', 'zotero', 'pwa'];
-const MAX_DAILY_IP_HASHES = 2500;
-const DEFAULT_VISITS_SALT = '3d-brain-visits-v1';
 const ALLOWED_CORS_ORIGINS = new Set([
   'https://cerelocus.pages.dev',
   'https://cognomicslab.github.io',
@@ -43,63 +47,6 @@ function withCors(response, request) {
     headers.set(key, value);
   }
   return new Response(response.body, { status: response.status, headers });
-}
-
-export function extractClientIp(request) {
-  const forwarded = request?.headers?.get('cf-connecting-ip')
-    || request?.headers?.get('x-forwarded-for')
-    || '';
-  return forwarded.split(',')[0].trim().toLowerCase();
-}
-
-export function isExcludedIp(clientIp, excludeListRaw = '') {
-  if (!clientIp || typeof excludeListRaw !== 'string' || !excludeListRaw.trim()) {
-    return false;
-  }
-  const normalizedIp = clientIp.trim().toLowerCase();
-  const entries = excludeListRaw
-    .split(/[\s,;]+/)
-    .map(item => item.trim().toLowerCase())
-    .filter(Boolean);
-  for (const entry of entries) {
-    if (normalizedIp === entry) return true;
-    if (entry.endsWith('*') && normalizedIp.startsWith(entry.slice(0, -1))) {
-      return true;
-    }
-    if ((entry.endsWith(':') || entry.endsWith('.')) && normalizedIp.startsWith(entry)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-export async function hashDailyIp(day, clientIp, env = {}) {
-  if (!clientIp) return '';
-  const salt = (typeof env.VISITS_SALT === 'string' && env.VISITS_SALT.trim())
-    || (typeof env.STAR_SALT === 'string' && env.STAR_SALT.trim())
-    || DEFAULT_VISITS_SALT;
-  const bytes = new TextEncoder().encode(`${salt}:visit:${day}:${clientIp}`);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0'))
-    .join('')
-    .slice(0, 12);
-}
-
-function normalizeSeenDay(rawDay) {
-  return typeof rawDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDay) ? rawDay : '';
-}
-
-function normalizeSeenIpHashes(rawHashes, seenDay) {
-  if (!seenDay || !Array.isArray(rawHashes)) return [];
-  const unique = [];
-  const seen = new Set();
-  for (const value of rawHashes) {
-    if (typeof value !== 'string' || !/^[0-9a-f]{8,32}$/.test(value)) continue;
-    if (seen.has(value)) continue;
-    seen.add(value);
-    unique.push(value);
-  }
-  return unique.slice(-MAX_DAILY_IP_HASHES);
 }
 
 function normalizeSeenSourceHashes(rawMap, seenDay) {
@@ -193,7 +140,8 @@ function formatStatsIssueBody(stats, updatedIso) {
   const { web, zotero, pwa } = stats.sources;
   return [
     `累计访问：${stats.total}`,
-    `网页：${web} · Zotero 侧栏：${zotero} · Zotero 划词定位：${stats.zoteroLookups} · 桌面客户端：${pwa} · 老访客回访：${stats.returningTotal}`,
+    `网页：${web} · Zotero 侧栏：${zotero} · Zotero 划词定位：${stats.zoteroLookups}`
+      + ` · 桌面客户端：${pwa} · 老访客回访：${stats.returningTotal}`,
     '口径：北京时间同一 IP 每日总访问仅计 1 次，分渠道（网页 / Zotero 侧栏 / 桌面端）各自按日同 IP 去重（已排除爬虫与自用白名单）',
     `最近更新（UTC）：${updatedIso}`,
     '',

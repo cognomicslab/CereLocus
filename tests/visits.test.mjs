@@ -4,9 +4,13 @@ import {
   handleVisitsRequest,
   beijingDateKey,
   extractClientIp,
+  hashDailyIp,
   isExcludedIp,
 } from '../functions/api/visits.js';
 import {
+  ACQ_CHANNEL_KEY,
+  buildZoteroDownloadHref,
+  captureAcquisitionChannel,
   formatVisitBadge,
   initVisitCounter,
   isOfficialGitHubPages,
@@ -36,6 +40,76 @@ test('legacy totals survive breakdown tracking across Beijing dates', async () =
     returningTotal: 1, todayReturning: 0,
   });
   assert.equal((await visit(null, first, true)).todayReturning, 1);
+});
+
+test('acquisition channel sticks to the first valid source per session', () => {
+  assert.equal(ACQ_CHANNEL_KEY, '3d-brain-acq-channel-v1');
+  const data = new Map([[ACQ_CHANNEL_KEY, 'invalid']]);
+  const sessionStorage = {
+    getItem: key => data.get(key),
+    setItem: (key, value) => data.set(key, value),
+  };
+  const window = { location: { search: '?from=%20Zhihu%20&utm_source=reddit' }, sessionStorage };
+  const document = { referrer: 'https://github.com/' };
+  assert.equal(captureAcquisitionChannel({ window, document }), 'zhihu');
+  assert.deepEqual([...data], [[ACQ_CHANNEL_KEY, 'zhihu']]);
+  window.location.search = '?from=bilibili';
+  assert.equal(captureAcquisitionChannel({ window, document }), 'zhihu');
+  data.clear();
+  assert.equal(captureAcquisitionChannel({ window, document }), 'bilibili');
+  data.set(ACQ_CHANNEL_KEY, ' DIRECT ');
+  assert.equal(captureAcquisitionChannel({ window, document }), 'direct');
+});
+
+test('invalid campaign values fall back to utm_source, referrer and direct', () => {
+  const cases = [
+    ['?from=evil&utm_source=Reddit', 'https://github.com/', 'reddit'],
+    ['?utm_source=xiaohongshu', '', 'xiaohongshu'],
+    ['?from=evil&utm_source=unknown', 'https://www.google.com/', 'search'],
+    ['?from=evil', 'https://xhslink.com/', 'xiaohongshu'],
+    ['?from=evil', '', 'direct'],
+    ['', 'invalid', 'direct'],
+  ];
+  for (const [search, referrer, expected] of cases) {
+    const window = { location: { search } };
+    const document = { referrer };
+    assert.equal(captureAcquisitionChannel({ window, document }), expected);
+  }
+});
+
+test('acquisition capture tolerates blocked session storage and accepts injected storage', () => {
+  function blocked() {
+    throw new Error('Storage unavailable');
+  }
+  const window = {
+    location: { search: '?from=github' },
+    get sessionStorage() {
+      return blocked();
+    },
+  };
+  assert.equal(captureAcquisitionChannel({ window }), 'github');
+  const storage = { getItem: blocked, setItem: blocked };
+  assert.equal(captureAcquisitionChannel({ window, storage }), 'github');
+  storage.getItem = () => 'x';
+  assert.equal(captureAcquisitionChannel({ window, storage }), 'x');
+});
+
+test('Zotero links preserve relative paths, queries and fragments with safe parameters', () => {
+  const base = './downloads/3d-brain-zotero.xpi';
+  const absolute = 'https://cerelocus.pages.dev/downloads/3d-brain-zotero.xpi';
+  assert.equal(
+    buildZoteroDownloadHref(base, 'menu', ' GitHub '),
+    base + '?entry=menu&ch=github',
+  );
+  assert.equal(
+    buildZoteroDownloadHref('.' + base, 'help', 'evil&ch=x'),
+    '.' + base + '?entry=help&ch=direct',
+  );
+  assert.equal(
+    buildZoteroDownloadHref(absolute + '?v=1#file', 'help', 'zhihu'),
+    absolute + '?v=1&entry=help&ch=zhihu#file',
+  );
+  assert.equal(buildZoteroDownloadHref(base, 'invalid', 'reddit'), base);
 });
 
 test('visit reporting distinguishes embed, standalone and an earlier first visit', async () => {
@@ -457,6 +531,8 @@ test('visits worker resets global and per-source IP deduplication each Beijing d
   assert.equal(parsedDayOne.seenDay, '2026-12-18');
   assert.equal(parsedDayOne.seenIpHashes.length, 2);
   const [firstHash, secondHash] = parsedDayOne.seenIpHashes;
+  assert.equal(firstHash, 'de84c0a0df16');
+  assert.equal(await hashDailyIp('2026-12-18', firstIp, env), firstHash);
   assert.deepEqual(parsedDayOne.seenSourceHashes, {
     web: [firstHash, secondHash],
     zotero: [firstHash],

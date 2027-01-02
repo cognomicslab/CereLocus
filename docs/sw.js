@@ -1,5 +1,5 @@
 /* CereLocus Offline-First Service Worker */
-const SHELL_CACHE = '3d-brain-shell-6c2c6e50-a01e25e6';
+const SHELL_CACHE = '3d-brain-shell-6c2c6e50-32b61365';
 const DATA_CACHE = '3d-brain-data-v2';
 const CORE_SHELL_URLS = [
   './',
@@ -10,7 +10,7 @@ const CORE_SHELL_URLS = [
   './icons/favicon-64.png?v=3',
   './fonts/plex-sans.ttf',
   './assets/app.6c2c6e50.css',
-  './assets/app.a01e25e6.js',
+  './assets/app.32b61365.js',
 ];
 
 self.addEventListener('install', event => {

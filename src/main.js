@@ -48,7 +48,12 @@ import { createTactileSettingsController } from './tactile-settings.js';
 import { createAtlasPickerController } from './atlas-picker.js';
 import { createStageViewBar, PROBE_AXIS_INDEX } from './stage-view-bar.js';
 import { initFeedbackDialog } from './feedback.js';
-import { beijingDayKey, initVisitCounter } from './visit-counter.js';
+import {
+  beijingDayKey,
+  buildZoteroDownloadHref,
+  captureAcquisitionChannel,
+  initVisitCounter,
+} from './visit-counter.js';
 import { initSupportShare } from './support-share.js';
 import {
   chooseInitialAtlasId,
@@ -3919,6 +3924,7 @@ async function openLocalFiles(rawFiles){
   }
   toast(uiLanguage==='en'?'Unsupported file type. Drop .nii / .nii.gz, .brainatlas.zip, .label.gii, .dlabel.nii, or .csv.':'暂不支持该文件格式。请拖入 .nii / .nii.gz、.brainatlas.zip、.label.gii / .dlabel.nii 或 .csv 名称表。');
 }
+const acquisitionChannel = captureAcquisitionChannel({ window, document });
 const zoteroMeta = typeof __ZOTERO_PLUGIN_META__ !== 'undefined'
   ? __ZOTERO_PLUGIN_META__
   : { version: '1.1.7', minVersion: '7.0', maxVersion: '11.*' };
@@ -3928,14 +3934,21 @@ function syncZoteroDownloadUi() {
   const range = versions.map(version => version.replace(/(?:\.(?:0|\*))+$/, '')).join('–');
   $('downloadZoteroDesc').textContent = t().downloadZoteroDesc(zoteroMeta.version, range);
   const filename = '3d-brain-zotero.xpi';
-  for (const link of [$('downloadZoteroAction'), $('helpZoteroDownload')]) {
+  const downloads = [
+    [$('downloadZoteroAction'), 'menu'],
+    [$('helpZoteroDownload'), 'help'],
+  ];
+  const directory = isAnimalEdition ? '../downloads/' : './downloads/';
+  const baseHref = location.protocol === 'file:'
+    ? `https://cerelocus.pages.dev/downloads/${filename}`
+    : directory + filename;
+  for (const [link, entry] of downloads) {
+    link.href = buildZoteroDownloadHref(baseHref, entry, acquisitionChannel);
     if (location.protocol === 'file:') {
-      link.href = `https://cerelocus.pages.dev/downloads/${filename}`;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       link.removeAttribute('download');
     } else {
-      link.href = isAnimalEdition ? `../downloads/${filename}` : `./downloads/${filename}`;
       link.download = filename;
       link.removeAttribute('target');
       link.removeAttribute('rel');
