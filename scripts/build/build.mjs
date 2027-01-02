@@ -182,6 +182,9 @@ async function writeDocsWebBundle(appJs, animalCatalog = []) {
   await cp('public/manifest.webmanifest','docs/manifest.webmanifest');
   await cp('public/opensearch.xml','docs/opensearch.xml');
   await cp('public/share-hero-g2b.webp','docs/share-hero-g2b.webp');
+  if (existsSync('public/assets/mail')) {
+    await copyReadableTree('public/assets/mail', 'docs/assets/mail');
+  }
   const swSource=(await readFile('public/sw.js','utf8'))
     .replaceAll('__CACHE_VERSION__',`${cssHash}-${jsHash}`)
     .replaceAll('__CSS_FILE__',cssFile)
